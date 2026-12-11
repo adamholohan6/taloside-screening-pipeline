@@ -688,7 +688,32 @@ receptor rebuilt from 3ZSJ for the purpose; they are corroborating evidence, not
 reruns of the published pipeline, and the absolute scores are not comparable
 with the September score-only figures quoted in §12.
 
-Untested, and not claimed either way: hydrated docking with displaceable waters;
-flexible receptor side chains; and any scoring function other than Vina's
-default — AutoDock4, an MM-GBSA rescore of Vina poses, or a carbohydrate-aware
-function. Any of these could change the result, and none has been run.
+### Vina's other scoring function does not help
+
+Vina 1.2 ships a second scoring function, Vinardo, selectable with
+`--scoring vinardo`. On the same dry receptor and the same box:
+
+| Scoring function | Crystal pose, score only | Redock, in-place RMSD |
+|---|---|---|
+| `vina` (default) | −4.188 | 8.817 Å |
+| `vinardo` | −3.710 | 8.822 Å |
+
+Vinardo scores the crystal pose slightly worse and places the redock 0.005 Å
+differently. The failure is not specific to the default parameterisation; it is
+common to both scoring functions Vina provides.
+
+### What this leaves
+
+Four candidate explanations have now been tested and rejected: the ligand
+stereochemistry (§10, moves the pose 0.028 Å), the receptor preparation (two
+independent preparations, 7.826 Å and 8.817 Å), the deleted bridging waters
+(makes placement worse by 2 Å), and Vina's alternative scoring function
+(unchanged). Within the Vina family this result is robust.
+
+Untested, and not claimed either way: hydrated docking with displaceable waters
+(AutoDock4 supports this and it is the proper version of the water experiment
+above); flexible receptor side chains; an MM-GBSA rescore of the existing poses;
+and carbohydrate-specific docking methods, of which Vina-Carb — a Vina variant
+adding a glycosidic-torsion correction — is the obvious candidate precisely
+because it exists in response to this class of failure. Any of these could
+change the result, and none has been run.
