@@ -5,7 +5,8 @@ reproduce to a *different* value than the one currently published. Nothing here
 has been silently corrected; each entry records the original claim, what was
 actually computed, and what is needed to settle it.
 
-Last updated: 2026-08-20 (v2.2.0 cleanup)
+Last updated: 2026-12-11 (section 10: the validation ligand is the wrong molecule;
+section 11: audit of the rest of the Phase 3 module)
 
 ---
 
@@ -325,3 +326,212 @@ distinction between the aligned and direct 57I pyranose RMSD values.
 Not yet verified: the remainder of the Phase 3 module, the figure-generation
 code, the reports under `docs/`, and the numerical claims in the manuscript that
 are not already itemised in this file.
+
+---
+
+## 10. The validation ligand is not lactose, and contains no galactose at all
+
+§7 left the cause of the redock discrepancy unidentified, and §8 attributed the
+7.9 Å placement error to the choice of RMSD metric. The metric defect in §8 is
+real, but it is not the cause. `DockingConfig.lactose_smiles` does not encode
+lactose.
+
+**What was measured.** `LACTOSE_SMILES` (`phase3_docking.py`) and the BGC+GAL
+residues of `3ZSJ.pdb` share a constitution but not a stereochemistry:
+
+| | InChIKey |
+|---|---|
+| Crystal ligand, 3ZSJ BGC+GAL (altLoc A), stereochemistry from the deposited coordinates | GUBGYTABKSRVRQ-**DCSYEGIMSA**-N |
+| `LACTOSE_SMILES` as published | GUBGYTABKSRVRQ-**SUUHXISNSA**-N |
+
+Mapped atom-for-atom through the unique constitutional correspondence, three of
+the ten stereocentres are inverted:
+
+| PDB atom | Crystal | `LACTOSE_SMILES` |
+|---|---|---|
+| C1 / BGC | R | **S** |
+| C3 / BGC | R | **S** |
+| C4 / GAL | R | **S** |
+| C2, C4, C5 / BGC and C1, C2, C3, C5 / GAL | — | agree |
+
+Hydrolysing each disaccharide in silico and matching each free ring against its
+PDB Chemical Component Dictionary entry identifies them:
+
+| | Reducing ring | Non-reducing ring |
+|---|---|---|
+| Crystal ligand | CCD **BGC**, β-D-glucopyranose (WQZGKKKJIJFFOK-VFUOTHLCSA-N) | CCD **GAL**, β-D-galactopyranose (WQZGKKKJIJFFOK-FPRJBGLDSA-N) |
+| `LACTOSE_SMILES` | **α-D-allopyranose** (WQZGKKKJIJFFOK-UKFBFLRUSA-N), identified by inverting C1 of the CCD **ALL** reference and matching the InChIKey exactly | CCD **BGC**, β-D-glucopyranose |
+
+The method was validated on the known case first: the crystal ligand hydrolyses
+to exactly the CCD BGC and CCD GAL reference entries, confirming it is
+β-D-Gal-(1→4)-β-D-Glc. The published molecule is therefore
+**β-D-glucopyranosyl-(1→4)-α-D-allopyranose**, which shares lactose's
+constitution and nothing else.
+
+**Why this is the cause.** Galectin-3 is a β-galactoside-binding lectin, and the
+axial 4-OH of galactose is the recognition determinant its CRD reads. Inverting
+C4 of the galactose ring makes that hydroxyl equatorial, which is the gluco
+configuration. The molecule docked as "lactose" therefore contains no galactose:
+it is a glucoside being docked into a galactoside site. A pose 7.9 Å off the
+crystallographic position (§8) requires no further explanation, and no choice of
+grid centre, exhaustiveness, receptor preparation or RMSD metric would have
+recovered the crystallographic binding mode from it.
+
+**Why nothing caught it.** Both `GetSubstructMatch` and `compute_rmsd` ignore
+chirality by default, so every check downstream of the SMILES compares
+constitution only. The molecule passed `standardize_mol`, embedded, docked, and
+returned an RMSD below the 2.0 Å threshold. Nothing in the pipeline, the test
+suite, or the review documents listed in §9 compared the reference ligand to the
+crystal ligand as a stereoisomer.
+
+**Status.** `LACTOSE_SMILES` has been replaced with the stereochemistry derived
+from the deposited 3ZSJ coordinates, and `validate_receptor()` now asserts that
+the reference ligand's InChIKey equals the crystal ligand's before anything is
+docked. The published validation numbers in the manuscript (§2.7, §3.4, Figure
+S3) were produced with the old value and are not recoverable from the corrected
+pipeline; what replaces them has not yet been measured, and the redock may not
+pass the 2.0 Å threshold once it is. Three further points:
+
+1. **It is still not a redock.** `validate_receptor()` builds the reference
+   ligand from SMILES and embeds a conformer with ETKDG
+   (`phase3_docking.py`, `embed_ligand_3d`). A redocking validation re-docks the
+   crystal pose's own coordinates. Fixing the stereochemistry does not make the
+   current procedure a redock, and §2.7 describes one.
+2. **§1's stated cause is wrong in its mechanism.** The two BGC `O1` records are
+   not a duplicate atom name that RDKit collapses. They are altLoc A and altLoc
+   B at 0.50 occupancy each, 2.264 Å apart: altLoc A is equatorial (70.5° to the
+   ring normal, β, consistent with the residue name BGC) and altLoc B is axial
+   (4.0°, α). The deposited model carries both anomers of the reducing end at
+   half occupancy. RDKit's PDB reader keeps the first and discards the other
+   silently. The 23-atom count is correct for lactose and the 0.196 Å centroid
+   conclusion is unaffected, but the selection was being made by the parser
+   rather than by the code. It is now explicit.
+3. **A latent bug in `align_and_rmsd`.** In the `ref.GetSubstructMatch(mob)`
+   fallback, `ref_idx` and `mob_idx` were assigned the same way round as in the
+   other branch, transposing the atom map. With a reference larger than the
+   mobile molecule this raises `RuntimeError: Range Error` rather than returning
+   a wrong number; where the match happens to be the identity permutation it
+   returns the right answer, which is why it never surfaced. The branch that
+   fires in the validation path is the other one, so no published number depends
+   on it. Fixed, with a regression test.
+
+Reproduce all of the above with `pytest tests/test_validation_ligand.py`.
+
+**What is unaffected.** Phases 1 and 2 do not use `LACTOSE_SMILES`. The taloside
+scaffold in `phase2_integration.py` was checked independently and is correct: its
+parent sugar (WQZGKKKJIJFFOK-QBFJYBIGSA-N) is the C2 epimer of β-D-galactopyranose,
+confirmed by inverting C2 and recovering the CCD GAL InChIKey exactly, so it is a
+genuine β-D-taloside, and C4 is R as in galactose — the axial 4-OH is intact. All
+14 lead compounds in `phase2_output/07_lead_scored.csv` carry that sugar with its
+stereochemistry unchanged (14/14, chirality-aware substructure match). The
+library generation, filtering and lead scoring in §"Claims that DID verify" stand.
+
+---
+
+## 11. Audit of the rest of the Phase 3 module
+
+§9 listed the remainder of `phase3_docking.py` as unverified. It has now been read
+and exercised against the committed outputs. Findings first, then what checked out,
+so neither has to be redone.
+
+### 11.1 The combined-score ranking is stable in membership, not in order
+
+§6 states that the top five by combined score are identical between the two runs
+"in both set *and* order", and calls this "the ranking the manuscript's conclusions
+rest on". That is one comparison of two samples. Measuring it properly:
+
+The combined score is `0.4 x norm_vina + 0.6 x norm_lead`, both min-max normalised
+over the 14 compounds. The Vina scores span only 1.162 kcal/mol, so normalisation
+stretches that span to [0, 1] and **1 kcal/mol of docking noise moves a compound's
+combined score by 0.344**. §6's own measurements put the run-to-run noise at
+0.099 kcal/mol mean and 0.326 kcal/mol maximum, i.e. up to 0.112 of combined score.
+**Every one of the 13 adjacent gaps in the published ranking is smaller than that.**
+
+Resampling the published table 20,000 times with per-run Gaussian noise of
+sigma = 0.088 kcal/mol (the value implied by §6's own 0.099 kcal/mol mean absolute
+difference):
+
+| Quantity | Result |
+|---|---|
+| Published rank 1 (`SCAF-001_BB-004-4F_CuAAC_1`) stays rank 1 | 93.6 % |
+| Top-five **set** unchanged | 91.1 % |
+| Top-five **order** unchanged | **46.0 %** |
+
+So the top hit and the membership of the top five are reasonably robust, and §6 is
+right about those. The *ordering* within the top five is a coin flip, and §6 asserts
+it from a single pair of runs. Any statement that depends on the order of ranks 2-5
+should be read the same way §6 already reads raw-Vina rank order: one sample.
+
+### 11.2 The combined score is 40 % docking, so §10 reaches it too
+
+§6 contrasts the unstable raw-Vina ranking with the stable combined-score ranking,
+which reads as though the latter survives the Phase 3 problems. It does not. Forty
+per cent of the combined score is `norm_vina`, taken from the docking run that §10
+shows was validated against the wrong molecule. `lead_score` alone is Phase 2 and
+stands; `combined_score` is a Phase 3 output and does not.
+
+### 11.3 `merge_with_lead_scores` reads a column the merge did not write
+
+The merge pulls `lead_score` from `scored_df` with `suffixes=("", "_phase2")`. The
+left frame already carries a `lead_score`, so the merged-in column lands as
+`lead_score_phase2`, and the scoring below it reads `merged["lead_score"]` -- the
+left frame's own column, not the one just joined. In the committed table the two are
+bit-identical, so nothing is wrong with the published numbers, and the merge is
+simply doing no work. It becomes a defect the moment the two inputs disagree, which
+is exactly the case the merge exists to handle.
+
+### 11.4 `validate_ligand_pdbqt` does not check what its argument implies
+
+Given `expected_rotatable_bonds`, it checks only that `TORSDOF > 0` and that a
+`BRANCH` record exists. It never compares `TORSDOF` to the expected count, so a
+ligand whose torsion tree is badly wrong passes as long as it has one torsion. The
+parameter name and the call site in `run_docking`, which computes the RDKit
+rotatable-bond count specifically to pass it in, both imply a comparison that does
+not happen.
+
+### 11.5 Vina is not pinned to a thread count
+
+`_build_vina_command` passes no `--cpu`, so Vina uses every core available. §5's
+demonstration that `seed=42` gives bit-identical scores was made twice on one
+machine; AutoDock Vina seeds its parallel searches from the global seed together
+with the thread count, so the same seed on a machine with a different core count is
+not expected to reproduce. This was not testable here (no Vina in the audit
+environment) and should be confirmed before `seed` is relied on as a reproducibility
+guarantee across machines. Pinning `--cpu` would settle it either way.
+
+### 11.6 Test-suite guards
+
+`requires_receptor_data` guarded on `data/docking/3ZSJ.pdb`, but
+`test_clean_receptor_is_clean` opens `3ZSJ_clean.pdbqt` and
+`test_contaminated_receptor_is_rejected` opens `3ZSJ.pdbqt`, both separately
+untracked. Fetching 3ZSJ from the RCSB -- which is what the skip reason tells the
+reader to do -- therefore turned two skips into two `FileNotFoundError`s, against
+the module docstring's claim that such tests "are skipped rather than failed when
+the dependency is absent". Each test is now guarded on the file it opens.
+
+Separately, the three `test_vina_command_*` tests construct a `VinaDocking`, whose
+constructor fail-fasts on a missing Open Babel, so they failed on any machine
+without it despite testing nothing but string construction. They now carry
+`@requires_obabel`, and the README's list of Open Babel dependants is corrected.
+A clean checkout is now 48 passed, 13 skipped, 0 failed; with `3ZSJ.pdb` present,
+50 passed, 11 skipped, 0 failed.
+
+### 11.7 Checked and correct
+
+Recorded so they are not re-investigated:
+
+| Checked | Result |
+|---|---|
+| `combined_score` reproduces from the committed `vina_score` and `lead_score` | exact to 6e-17 |
+| `minmax_normalize` direction for Vina (lower is better) and lead score | correct |
+| `standardize_mol` applied to all 14 library compounds | InChIKey unchanged for 14/14 |
+| Nitro groups through `rdMolStandardize.Uncharger` | charge-separated form preserved in 14/14 |
+| HETATM residues in 3ZSJ beyond BGC, GAL and HOH | none, so `write_clean_receptor_pdbqt` leaves nothing behind |
+| Grid centre after the §10 altLoc fix | X=-20.982 Y=8.876 Z=-1.002, 23 atoms -- unchanged |
+| `parse_vina_affinity` on real Vina 1.2 output, empty output, stderr-only, and a decoy line beginning "1" | correct in all four |
+| `compute_rmsd` Kabsch branch | correct |
+| `poses/` and `ligands/` output directories | created in `prepare_ligands` |
+| `compound_id` uniqueness across the 14 (the Cartesian-explosion risk noted in the code) | unique |
+
+Still unaudited from §9: the figure-generation code, the reports under `docs/`, and
+the manuscript numbers not itemised in this file.

@@ -37,6 +37,19 @@ requires_receptor_data = pytest.mark.skipif(
     reason="data/docking/ receptor structures are not tracked; fetch 3ZSJ from the RCSB",
 )
 
+# Fetching 3ZSJ.pdb, which is what the reason above tells the reader to do, used to turn
+# the two tests below from skips into hard FileNotFoundErrors: they open the derived PDBQTs,
+# which are separate untracked files. Guard each test on the file it actually opens.
+requires_raw_receptor_pdbqt = pytest.mark.skipif(
+    not Path("data/docking/3ZSJ.pdbqt").exists(),
+    reason="data/docking/3ZSJ.pdbqt is not tracked; convert 3ZSJ.pdb with Open Babel",
+)
+
+requires_clean_receptor_pdbqt = pytest.mark.skipif(
+    not Path("data/docking/3ZSJ_clean.pdbqt").exists(),
+    reason="data/docking/3ZSJ_clean.pdbqt is not tracked; build it with write_clean_receptor_pdbqt",
+)
+
 
 @pytest.fixture
 def docking_config(tmp_path):
@@ -104,13 +117,13 @@ def test_embed_and_pdbqt_benzene():
     assert "ATOM" in pdbqt
 
 
-@requires_receptor_data
+@requires_clean_receptor_pdbqt
 @pytest.mark.unit
 def test_clean_receptor_is_clean(clean_receptor_pdbqt):
     assert_clean_receptor_pdbqt(clean_receptor_pdbqt)
 
 
-@requires_receptor_data
+@requires_raw_receptor_pdbqt
 @pytest.mark.unit
 def test_contaminated_receptor_is_rejected():
     receptor = Path("data/docking/3ZSJ.pdbqt")
@@ -273,6 +286,7 @@ def test_validate_receptor_asserts_high_rmsd(docking_config):
                                 docker.validate_receptor()
 
 
+@requires_obabel
 def test_vina_command_omits_seed_by_default(docking_config, tmp_path):
     """Default config reproduces the unseeded command that produced the published table."""
     docker = VinaDocking(docking_config)
@@ -280,6 +294,7 @@ def test_vina_command_omits_seed_by_default(docking_config, tmp_path):
     assert "--seed" not in command
 
 
+@requires_obabel
 def test_vina_command_includes_seed_when_configured(docking_config, tmp_path):
     """Setting seed makes docking deterministic; see UNVERIFIED.md section 5."""
     docking_config.seed = 42
@@ -288,6 +303,7 @@ def test_vina_command_includes_seed_when_configured(docking_config, tmp_path):
     assert command[command.index("--seed") + 1] == "42"
 
 
+@requires_obabel
 def test_vina_command_accepts_seed_zero(docking_config, tmp_path):
     """seed=0 is a valid seed, not a falsy 'unset' sentinel."""
     docking_config.seed = 0
