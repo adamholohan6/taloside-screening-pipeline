@@ -1,5 +1,24 @@
 # CHANGELOG
 
+## Corrected Redock, and a Retraction (December 2026)
+
+Running the corrected validation from 2.3.0 gives an in-place redock RMSD of
+**7.826 A** against the 7.854 A measured in August with the wrong ligand. The
+stereochemistry defect fixed in 2.3.0 was real, but it was not the cause of the
+placement failure, and 2.3.0's documentation said it was. That claim is now
+retracted in UNVERIFIED.md sections 10 and 12, in the README and above.
+
+The cause appears instead to be the Vina scoring function: scored in its own
+crystallographic coordinates the lactose pose comes out around -2.7 to -3.2
+kcal/mol, below both the off-site poses Vina prefers and all 14 designed
+compounds. The search reaches the site and the scoring function declines to
+rank it first, which is a known weakness for carbohydrates. No ligand, grid,
+receptor or metric change addresses that, so Phase 3 is not recoverable under
+Vina's default scoring function.
+
+Phases 1 and 2 are unaffected. Documentation only; no code changed in this
+release.
+
 ## Validation Ligand Correction (December 2026)
 
 ### What Was Broken
@@ -16,11 +35,12 @@ galactose at all.
 
 Galectin-3 is a beta-galactoside-binding lectin whose CRD reads the axial 4-OH
 of galactose, so the receptor validation was docking a glucoside into a
-galactoside site. This is the cause that UNVERIFIED.md section 7 left
-unidentified, and it sits upstream of the metric defect in section 8: the 7.9 A
-placement error needs no further explanation, and no choice of grid centre,
-exhaustiveness, receptor preparation or RMSD metric would have recovered the
-crystallographic pose from that molecule.
+galactoside site.
+
+NOTE, added in 2.3.1: this entry originally called that the cause of the 7.9 A
+placement error. That was written before the corrected redock had been run, and
+it is wrong. Correcting the ligand moves the pose by 0.028 A and the validation
+still fails. See UNVERIFIED.md section 12.
 
 ### Why Nothing Caught It
 

@@ -46,12 +46,16 @@ The two 2-nitrophenyl analogues fail Lipinski (HBA = 13 > threshold 12) and
 are retained in `03_lipinski_failed.csv` for reference.
 
 > **The three docking rows above are not supported.** The receptor validation
-> that the Phase 3 results rest on was run against the wrong molecule: the
-> reference ligand encoded a diastereomer of lactose whose non-reducing ring is
-> glucose, not galactose, so it carried none of the axial 4-OH that the Gal-3
-> CRD recognises. See [`UNVERIFIED.md`](UNVERIFIED.md) §10, with §7 and §8 for
-> the measurements that led there. The Phase 2 rows — generation, Lipinski,
-> PAINS and lead scoring — do not depend on it and are unaffected.
+> that the Phase 3 results rest on does not reproduce the crystallographic
+> lactose pose: the docked pose sits 7.8 Å off site, and correcting a separate
+> defect in the reference ligand (which encoded a diastereomer of lactose whose
+> non-reducing ring is glucose, not galactose) changed that by 0.028 Å. The
+> cause appears to be the Vina scoring function itself, which ranks the
+> crystallographic pose below off-site alternatives for this ligand. See
+> [`UNVERIFIED.md`](UNVERIFIED.md) §12 for the measurement, §10 for the ligand
+> defect, and §7-§8 for what led there. The Phase 2 rows — generation,
+> Lipinski, PAINS and lead scoring — do not depend on any of this and are
+> unaffected.
 
 ---
 
@@ -245,7 +249,7 @@ For questions or suggestions, please open an issue on GitHub.
 
 ## How to cite
 
-Holohan, A. (2026). *Taloside Screening Pipeline* (Version 2.3.0). Zenodo.
+Holohan, A. (2026). *Taloside Screening Pipeline* (Version 2.3.1). Zenodo.
 https://doi.org/10.5281/zenodo.20476421
 
 The DOI above is the **concept DOI**: it always resolves to the most recent
