@@ -6,7 +6,8 @@ has been silently corrected; each entry records the original claim, what was
 actually computed, and what is needed to settle it.
 
 Last updated: 2026-12-11 (section 10: the validation ligand is the wrong molecule;
-section 11: audit of the rest of the Phase 3 module)
+section 11: audit of the rest of the Phase 3 module; section 12: the corrected
+redock still fails, retracting section 10's causal claim)
 
 ---
 
@@ -368,14 +369,20 @@ to exactly the CCD BGC and CCD GAL reference entries, confirming it is
 **β-D-glucopyranosyl-(1→4)-α-D-allopyranose**, which shares lactose's
 constitution and nothing else.
 
-**Why this is the cause.** Galectin-3 is a β-galactoside-binding lectin, and the
-axial 4-OH of galactose is the recognition determinant its CRD reads. Inverting
-C4 of the galactose ring makes that hydroxyl equatorial, which is the gluco
-configuration. The molecule docked as "lactose" therefore contains no galactose:
-it is a glucoside being docked into a galactoside site. A pose 7.9 Å off the
-crystallographic position (§8) requires no further explanation, and no choice of
-grid centre, exhaustiveness, receptor preparation or RMSD metric would have
-recovered the crystallographic binding mode from it.
+**What it means chemically.** Galectin-3 is a β-galactoside-binding lectin, and
+the axial 4-OH of galactose is the recognition determinant its CRD reads.
+Inverting C4 of the galactose ring makes that hydroxyl equatorial, which is the
+gluco configuration. The molecule docked as "lactose" therefore contains no
+galactose: it is a glucoside being docked into a galactoside site.
+
+**An earlier version of this section called that the cause of the 7.9 Å
+placement error in §8. That claim is wrong**, and was made before the corrected
+redock had been run. It has been retracted rather than deleted. Correcting the
+ligand moves the docked pose by 0.028 Å and the validation still fails; see §12
+for the measurement and for what the cause actually appears to be. The
+stereochemistry defect recorded in this section is real and independently
+verified, but it was a defect sitting on top of the placement failure, not its
+origin.
 
 **Why nothing caught it.** Both `GetSubstructMatch` and `compute_rmsd` ignore
 chirality by default, so every check downstream of the SMILES compares
@@ -389,8 +396,8 @@ from the deposited 3ZSJ coordinates, and `validate_receptor()` now asserts that
 the reference ligand's InChIKey equals the crystal ligand's before anything is
 docked. The published validation numbers in the manuscript (§2.7, §3.4, Figure
 S3) were produced with the old value and are not recoverable from the corrected
-pipeline; what replaces them has not yet been measured, and the redock may not
-pass the 2.0 Å threshold once it is. Three further points:
+pipeline. What replaces them has now been measured: **7.826 Å, which fails the
+2.0 Å threshold** (§12). Three further points:
 
 1. **It is still not a redock.** `validate_receptor()` builds the reference
    ligand from SMILES and embeds a conformer with ETKDG
@@ -535,3 +542,63 @@ Recorded so they are not re-investigated:
 
 Still unaudited from §9: the figure-generation code, the reports under `docs/`, and
 the manuscript numbers not itemised in this file.
+
+
+---
+
+## 12. The corrected redock still fails: the ligand was not the cause
+
+Run on 2026-12-11 against the same receptor that produced the published results
+(`data/docking/3ZSJ_clean.pdbqt`, unchanged), Vina 1.2.7, Open Babel 3.1.1,
+`seed=42`, with the corrected `LACTOSE_SMILES` from §10 and the heavy-atom
+filter from this release so that the in-place RMSD branch is the one that runs.
+
+| Reference ligand | In-place RMSD of the top pose |
+|---|---|
+| As published (the diastereomer, §10) | 7.854 Å (measured 2026-08-20, §8) |
+| Corrected, matching the crystal ligand | **7.826 Å** |
+
+The grid centre was identical in both runs (X = −20.982, Y = 8.876, Z = −1.002),
+and the InChIKey assertion added in this release confirms the second run docked
+the actual crystal ligand. **Correcting three stereocentres moved the docked
+pose by 0.028 Å.** The validation fails either way.
+
+### What the cause appears to be
+
+This is consistent with the score-only diagnostic run in September, which is
+the measurement that explains both numbers: scored in its own crystallographic
+coordinates, the lactose pose comes out at roughly −2.7 to −3.2 kcal/mol, while
+all 14 designed compounds score −4.98 to −6.14. Vina rates every designed
+compound above the ligand actually present in the crystal structure, and rates
+off-site lactose poses (−4.4 to −4.6, §8) above the crystallographic one.
+
+So this is not a search failure and not an input-preparation failure. The search
+reaches the site; the scoring function declines to rank it first. That is a
+documented weakness of the Vina scoring function for carbohydrates, where
+binding is dominated by desolvation and an extensive hydroxyl hydrogen-bonding
+network rather than by the buried-hydrophobic-surface terms the function is
+parameterised around.
+
+### What follows
+
+**Phase 3 is not recoverable under Vina's default scoring function.** No grid
+centre, exhaustiveness setting, receptor preparation, ligand correction or RMSD
+metric addresses a scoring function that ranks the crystallographic answer
+below the alternatives. The Phase 3 rankings in `phase3_output/`, the
+`combined_score` column that depends on them, and every manuscript statement
+resting on either should be treated as unsupported.
+
+This is a result rather than a dead end, and it is the one claim this work can
+make about docking with confidence: **AutoDock Vina, with its default scoring
+function, does not reproduce the crystallographic binding mode of lactose in
+galectin-3 (PDB 3ZSJ), and its scores should not be used to rank candidate
+ligands for this target.** Three measurements support it — the in-place
+placement error above, the September score-only diagnostic, and the fact that
+the error is unchanged by correcting the ligand.
+
+Not excluded: a different scoring function. AutoDock4, a carbohydrate-aware
+rescoring scheme, or an MM-GBSA rescore of Vina poses might rank the
+crystallographic pose correctly. None has been tested here, and nothing in this
+repository should be read as evidence either way.
+
+**Phases 1 and 2 are unaffected**, as recorded in §10.
