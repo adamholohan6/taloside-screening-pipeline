@@ -7,7 +7,8 @@ actually computed, and what is needed to settle it.
 
 Last updated: 2026-12-11 (section 10: the validation ligand is the wrong molecule;
 section 11: audit of the rest of the Phase 3 module; section 12: the corrected
-redock still fails, retracting section 10's causal claim)
+redock still fails, retracting section 10's causal claim; section 13: the
+bridging waters are not the cause either)
 
 ---
 
@@ -602,3 +603,92 @@ crystallographic pose correctly. None has been tested here, and nothing in this
 repository should be read as evidence either way.
 
 **Phases 1 and 2 are unaffected**, as recorded in §10.
+
+
+---
+
+## 13. The bridging waters are not the cause either, and the failure reproduces on a second receptor
+
+§12 concluded that the failure lies in the scoring function and that receptor
+preparation does not address it. That conclusion was asserted rather than
+tested, and one obvious confound had not been checked: 3ZSJ contains four
+crystallographic waters hydrogen-bonded to **both** the lactose and the protein,
+and `write_clean_receptor_pdbqt` deletes every HOH.
+
+| Bridging water | To lactose | To protein |
+|---|---|---|
+| HOH A2002 | 2.79 Å | 2.65 Å |
+| HOH A2003 | 2.74 Å | 2.76 Å |
+| HOH A2004 | 2.81 Å | 2.85 Å |
+| HOH A2005 | 2.71 Å | 3.35 Å |
+
+Galectin–galactoside recognition is water-mediated, and the SI already lists the
+de-watered rigid receptor as a limitation, so this was the leading alternative
+explanation. It has now been tested and it fails.
+
+### Scoring the crystal pose with the waters restored
+
+`--score_only` on the crystal lactose pose in its own coordinates, against
+receptors differing only in which waters are retained:
+
+| Receptor | Score | vs dry | per water |
+|---|---|---|---|
+| No waters (the published protocol) | −4.188 | — | — |
+| + the 4 bridging waters | −5.391 | −1.203 | −0.301 |
+| + the 4 nearest **non**-bridging waters (control) | −4.997 | −0.809 | −0.202 |
+| + all 275 waters | −7.388 | −3.200 | −0.012 |
+
+Restoring the bridging waters does improve the crystal pose's score, and by
+enough to move it from below every designed compound into the middle of their
+−4.98 to −6.14 range. But the matched control — four waters equally close to the
+ligand that are not bridging — recovers two thirds of the same improvement, and
+adding all 275 improves it further still. Most of the effect is proximity rather
+than bridging geometry: the Vina score is not normalised for how many receptor
+atoms lie near the ligand.
+
+### Redocking with the waters restored
+
+Better scoring of the crystal pose does not imply better placement, because
+off-site poses gain from the added atoms too. Redocking the corrected ligand
+(`seed=42`, same 20 Å box):
+
+| Receptor | Centroid offset | In-place RMSD |
+|---|---|---|
+| Dry | 6.92 Å | 8.817 Å |
+| Wet, + 4 bridging waters | 8.88 Å | **10.924 Å** |
+
+**Retaining the waters makes placement worse by about 2 Å.** In a rigid receptor
+a crystallographic water is not a partner the ligand can share the site with; it
+is an obstacle that cannot be displaced. Pinning four of them where the lactose
+hydroxyls need to sit pushes the ligand further out. A hydrated-docking protocol
+that allows water displacement is a different experiment and has not been run.
+
+### Independent reproduction on a second receptor preparation
+
+The dry row above was produced from a receptor prepared with **Open Babel**,
+where the published receptor was prepared with **AutoDockTools** — different
+protonation, charges and atom typing. Both fail at comparable magnitude:
+
+| Receptor preparation | In-place RMSD |
+|---|---|
+| AutoDockTools (the published receptor) | 7.826 Å |
+| Open Babel (independent preparation) | 8.817 Å |
+
+against a ligand whose own maximum internal span is 10.20 Å. **Receptor
+preparation is not the cause.** §12's conclusion stands, now on measurement
+rather than assertion: the search reaches the site, the scoring function ranks
+it below the alternatives, and nothing on the input side changes that.
+
+### Provenance, and what is still untested
+
+The 7.826 Å figure is from a run on the author's own machine against the
+published receptor. The Open Babel reproduction, the `--score_only` comparison
+and the water redock in this section were run on a separate machine against a
+receptor rebuilt from 3ZSJ for the purpose; they are corroborating evidence, not
+reruns of the published pipeline, and the absolute scores are not comparable
+with the September score-only figures quoted in §12.
+
+Untested, and not claimed either way: hydrated docking with displaceable waters;
+flexible receptor side chains; and any scoring function other than Vina's
+default — AutoDock4, an MM-GBSA rescore of Vina poses, or a carbohydrate-aware
+function. Any of these could change the result, and none has been run.

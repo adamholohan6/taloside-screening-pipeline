@@ -1,5 +1,28 @@
 # CHANGELOG
 
+## Water Test, and an Independent Reproduction (December 2026)
+
+2.3.1 concluded that the redock failure lies in the Vina scoring function and
+that receptor preparation does not address it. That was asserted, not tested.
+It has now been tested two ways and it holds.
+
+Restoring the four crystallographic waters that bridge the lactose and the
+protein improves the crystal pose's score by 1.20 kcal/mol, but a matched
+control of four equally close non-bridging waters recovers 0.81 of that, so most
+of the effect is proximity rather than bridging geometry. Redocking against the
+water-retaining receptor makes placement worse, not better: 10.924 A against
+8.817 A dry. In a rigid receptor a water is an obstacle rather than a partner.
+
+Separately, a receptor prepared with Open Babel rather than AutoDockTools fails
+at comparable magnitude -- 8.817 A against the published receptor's 7.826 A --
+so receptor preparation is not the cause.
+
+UNVERIFIED.md section 13 records both, with the provenance of each measurement
+and what remains untested: hydrated docking, flexible side chains, and any
+scoring function other than Vina's default.
+
+Documentation only; no code changed.
+
 ## Corrected Redock, and a Retraction (December 2026)
 
 Running the corrected validation from 2.3.0 gives an in-place redock RMSD of
