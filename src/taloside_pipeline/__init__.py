@@ -4,7 +4,7 @@ Utilities for descriptor calculation, combinatorial taloside library generation,
 and the Phase 2 filtering workflow.
 """
 
-__version__ = "2.3.1"
+__version__ = "2.3.2"
 __author__ = "Adam Holohan"
 
 from .descriptor_calculator import (

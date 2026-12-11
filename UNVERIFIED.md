@@ -7,7 +7,8 @@ actually computed, and what is needed to settle it.
 
 Last updated: 2026-12-11 (section 10: the validation ligand is the wrong molecule;
 section 11: audit of the rest of the Phase 3 module; section 12: the corrected
-redock still fails, retracting section 10's causal claim)
+redock still fails, retracting section 10's causal claim; section 13: the
+bridging waters are not the cause either)
 
 ---
 
@@ -602,3 +603,195 @@ crystallographic pose correctly. None has been tested here, and nothing in this
 repository should be read as evidence either way.
 
 **Phases 1 and 2 are unaffected**, as recorded in §10.
+
+
+---
+
+## 13. The bridging waters are not the cause either, and the failure reproduces on a second receptor
+
+§12 concluded that the failure lies in the scoring function and that receptor
+preparation does not address it. That conclusion was asserted rather than
+tested, and one obvious confound had not been checked: 3ZSJ contains four
+crystallographic waters hydrogen-bonded to **both** the lactose and the protein,
+and `write_clean_receptor_pdbqt` deletes every HOH.
+
+| Bridging water | To lactose | To protein |
+|---|---|---|
+| HOH A2002 | 2.79 Å | 2.65 Å |
+| HOH A2003 | 2.74 Å | 2.76 Å |
+| HOH A2004 | 2.81 Å | 2.85 Å |
+| HOH A2005 | 2.71 Å | 3.35 Å |
+
+Galectin–galactoside recognition is water-mediated, and the SI already lists the
+de-watered rigid receptor as a limitation, so this was the leading alternative
+explanation. It has now been tested and it fails.
+
+### Scoring the crystal pose with the waters restored
+
+`--score_only` on the crystal lactose pose in its own coordinates, against
+receptors differing only in which waters are retained:
+
+| Receptor | Score | vs dry | per water |
+|---|---|---|---|
+| No waters (the published protocol) | −4.188 | — | — |
+| + the 4 bridging waters | −5.391 | −1.203 | −0.301 |
+| + the 4 nearest **non**-bridging waters (control) | −4.997 | −0.809 | −0.202 |
+| + all 275 waters | −7.388 | −3.200 | −0.012 |
+
+Restoring the bridging waters does improve the crystal pose's score, and by
+enough to move it from below every designed compound into the middle of their
+−4.98 to −6.14 range. But the matched control — four waters equally close to the
+ligand that are not bridging — recovers two thirds of the same improvement, and
+adding all 275 improves it further still. Most of the effect is proximity rather
+than bridging geometry: the Vina score is not normalised for how many receptor
+atoms lie near the ligand.
+
+### Redocking with the waters restored
+
+Better scoring of the crystal pose does not imply better placement, because
+off-site poses gain from the added atoms too. Redocking the corrected ligand
+(`seed=42`, same 20 Å box):
+
+| Receptor | Centroid offset | In-place RMSD |
+|---|---|---|
+| Dry | 6.92 Å | 8.817 Å |
+| Wet, + 4 bridging waters | 8.88 Å | **10.924 Å** |
+
+**Retaining the waters makes placement worse by about 2 Å.** In a rigid receptor
+a crystallographic water is not a partner the ligand can share the site with; it
+is an obstacle that cannot be displaced. Pinning four of them where the lactose
+hydroxyls need to sit pushes the ligand further out. A hydrated-docking protocol
+that allows water displacement is a different experiment and has not been run.
+
+### Independent reproduction on a second receptor preparation
+
+The dry row above was produced from a receptor prepared with **Open Babel**,
+where the published receptor was prepared with **AutoDockTools** — different
+protonation, charges and atom typing. Both fail at comparable magnitude:
+
+| Receptor preparation | In-place RMSD |
+|---|---|
+| AutoDockTools (the published receptor) | 7.826 Å |
+| Open Babel (independent preparation) | 8.817 Å |
+
+against a ligand whose own maximum internal span is 10.20 Å. **Receptor
+preparation is not the cause.** §12's conclusion stands, now on measurement
+rather than assertion: the search reaches the site, the scoring function ranks
+it below the alternatives, and nothing on the input side changes that.
+
+### Provenance, and what is still untested
+
+The 7.826 Å figure is from a run on the author's own machine against the
+published receptor. The Open Babel reproduction, the `--score_only` comparison
+and the water redock in this section were run on a separate machine against a
+receptor rebuilt from 3ZSJ for the purpose; they are corroborating evidence, not
+reruns of the published pipeline, and the absolute scores are not comparable
+with the September score-only figures quoted in §12.
+
+### Vina's other scoring function does not help
+
+Vina 1.2 ships a second scoring function, Vinardo, selectable with
+`--scoring vinardo`. On the same dry receptor and the same box:
+
+| Scoring function | Crystal pose, score only | Redock, in-place RMSD |
+|---|---|---|
+| `vina` (default) | −4.188 | 8.817 Å |
+| `vinardo` | −3.710 | 8.822 Å |
+
+Vinardo scores the crystal pose slightly worse and places the redock 0.005 Å
+differently. The failure is not specific to the default parameterisation; it is
+common to both scoring functions Vina provides.
+
+### What this leaves
+
+Four candidate explanations have now been tested and rejected: the ligand
+stereochemistry (§10, moves the pose 0.028 Å), the receptor preparation (two
+independent preparations, 7.826 Å and 8.817 Å), the deleted bridging waters
+(makes placement worse by 2 Å), and Vina's alternative scoring function
+(unchanged). Within the Vina family this result is robust.
+
+### This failure is documented prior art
+
+A literature check after the measurements above found that this result was
+published thirteen years ago, for this protein, with the same diagnosis.
+
+Gauto, Petruk, Modenutti, Blanco, Di Lella and Martí, *Glycobiology* 23(2):241–258
+(2013), [doi:10.1093/glycob/cws147](https://doi.org/10.1093/glycob/cws147),
+docked N-acetyl-lactosamine into the galectin-3 CRD with AutoDock4 and reported
+that the method "is incapable of docking the disaccharide, even if a re-docking
+is performed", with the predicted complex "shifted placing the GlcNAc over the
+GAL binding site" at RMSD > 5 Å. Their conclusion was that the difficulty "seems
+to be not the capacity for predicting the correct protein–ligand complex
+structure, but correctly ranking different possibilities according to the
+predicted binding energy" — which is the search-reaches-it, scoring-rejects-it
+distinction §12 arrived at independently.
+
+Modenutti et al., *Frontiers in Chemistry* 7:823 (2019),
+[doi:10.3389/fchem.2019.00823](https://doi.org/10.3389/fchem.2019.00823),
+tabulated redocking across galectins and found the same for disaccharides even
+with carbohydrate-aware scoring: lactose into galectin-2 at 6.1 Å, LacNAc into
+bovine galectin-1 at 7.0 Å, while tri- and larger oligosaccharides docked at
+0.4–1.9 Å. The 7.826 Å and 8.817 Å measured here sit inside that published
+disaccharide band. **This result is characteristic of the problem class, not an
+artefact of this pipeline.**
+
+The structural reason is given by Saraboji et al., *Biochemistry* 51:296–306
+(2012), whose title states it: the galectin-3 carbohydrate-binding site "is
+preorganized to recognize a sugarlike framework of oxygens". A scoring function
+blind to the ordered-water lattice is scoring the wrong site.
+
+### What this means for the water result above
+
+The rigid-water redock failing was the expected outcome, not a refutation of the
+water hypothesis. Fixed waters occupy the positions the ligand hydroxyls must
+take, so a rigid wet receptor should perform worse. The published remedy biases
+docking *toward* hydration sites rather than placing atoms in them: Gauto's
+water-site-biased method, built on MD of the apo CRD, recovered the
+LacNAc–galectin-3 pose at **0.5 Å, ranked first**, and improved galactose into
+galectin-3 from 3.3 Å to 1.1 Å. The hypothesis stands; the implementation here
+tested the wrong version of it.
+
+### Vina-Carb does not address this failure
+
+Recorded because it is the first thing a reader is likely to reach for.
+Vina-Carb (Nivedha, Thieker, Makeneni, Hu and Woods, *J. Chem. Theory Comput.*
+12(2):892–901, 2016, [doi:10.1021/acs.jctc.5b00834](https://doi.org/10.1021/acs.jctc.5b00834))
+adds Carbohydrate Intrinsic energy functions that penalise unfavourable
+glycosidic torsions. It corrects intramolecular conformation, not placement or
+ranking, and lactose has a single glycosidic linkage with little torsional error
+to correct — which is why Modenutti's disaccharide redocks still failed at 6–7 Å.
+The Woods group's own follow-up on CH–π interactions (*J. Chem. Theory Comput.*
+19(16):5503, 2023) states that in carbohydrate blind docking Vina-Carb "was
+largely unable to correctly identify the carbohydrate-binding site". It is also
+Linux-only, built against AutoDock Vina 1.1.2 and Boost 1.41.0.
+
+### Still untested
+
+- **Hydrated docking with displaceable waters.** The proper version of the water
+  experiment: waters carried on the ligand and kept or removed with an entropy
+  term (Forli and Olson, *J. Med. Chem.* 55(2):623–638, 2012). This is built into
+  AutoDock Vina 1.2.x via Meeko and runs on the toolchain already in use here.
+  It is the obvious next experiment.
+- **Water-site-biased docking**, the published galectin fix above. Requires an MD
+  run of the apo CRD.
+- **Flexible receptor side chains**, and a CH–π term of the kind the 2023 Woods
+  paper adds.
+- **MM-GBSA or MM-PBSA rescoring after explicit-solvent MD**, built from the
+  crystallographic pose rather than a misplaced docked one. Free via AmberTools
+  and gmx_MMPBSA. This, not a docking score, is the defensible way to rank the
+  14 compounds in silico.
+- **Co-folding with AlphaFold3 or Boltz** as an orthogonal placement check.
+
+None of these has been run here, and none is claimed either way.
+
+### What the galectin field uses instead
+
+Worth stating plainly, because it bounds what any of the above could be worth.
+Galectin inhibitor programmes do not rank candidates by docking score. The
+standard is fluorescence polarisation (Sörme, Kahl-Knutsson, Huflejt, Nilsson and
+Leffler, *Anal. Biochem.* 334:36–47, 2004), ITC, STD-NMR and crystallography. The
+taloside work this project builds on — Collins, Öberg, Leffler, Nilsson and
+Blanchard, "Taloside Inhibitors of Galectin-1 and Galectin-3", *Chem. Biol. Drug
+Des.* 79(3):339–346 (2012) — is itself built on crystal structures (PDB 3T1L,
+3T1M, 3T2T), not on docking. The `combined_score` ranking in `phase3_output/`
+should not be read as evidence about which compounds to make.
