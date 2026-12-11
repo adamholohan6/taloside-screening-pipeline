@@ -25,7 +25,7 @@ keywords:
   - virtual-screening
   - click-chemistry
 license: MIT
-version: 2.2.0
+version: 2.3.0
 # Concept DOI: always resolves to the most recent release. For the exact
 # archive used, substitute that release's version-specific DOI.
 doi: 10.5281/zenodo.20476421
