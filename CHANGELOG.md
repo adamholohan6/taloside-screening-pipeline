@@ -1,5 +1,80 @@
 # CHANGELOG
 
+## Validation Ligand Correction (December 2026)
+
+### What Was Broken
+
+`DockingConfig.lactose_smiles` did not encode lactose. The string shared
+lactose's constitution but differed at three of its ten stereocentres: C1 and
+C3 of the reducing ring, and C4 of the galactose ring. Measured against the
+deposited 3ZSJ coordinates, the crystal ligand is
+`GUBGYTABKSRVRQ-DCSYEGIMSA-N` and the published string was
+`GUBGYTABKSRVRQ-SUUHXISNSA-N`. Hydrolysing each ring in silico and matching it
+to its PDB Chemical Component Dictionary entry identifies the published
+molecule as beta-D-glucopyranosyl-(1->4)-alpha-D-allopyranose: it contains no
+galactose at all.
+
+Galectin-3 is a beta-galactoside-binding lectin whose CRD reads the axial 4-OH
+of galactose, so the receptor validation was docking a glucoside into a
+galactoside site. This is the cause that UNVERIFIED.md section 7 left
+unidentified, and it sits upstream of the metric defect in section 8: the 7.9 A
+placement error needs no further explanation, and no choice of grid centre,
+exhaustiveness, receptor preparation or RMSD metric would have recovered the
+crystallographic pose from that molecule.
+
+### Why Nothing Caught It
+
+Both `GetSubstructMatch` and `compute_rmsd` ignore chirality by default, so
+every check downstream of the SMILES compared constitution only. The molecule
+standardised, embedded, docked and returned an RMSD below the 2.0 A threshold.
+Nothing in the pipeline, the test suite or the review documents compared the
+reference ligand to the crystal ligand as a stereoisomer.
+
+### What Changed
+
+- `LACTOSE_SMILES` now carries the stereochemistry derived from the deposited
+  3ZSJ coordinates rather than a hand-written string.
+- `validate_receptor()` asserts that the reference ligand's InChIKey equals the
+  crystal ligand's before anything is docked. This is the check that would have
+  caught the defect on the first run.
+- `parse_pdbqt_coords` filters hydrogens. Open Babel retains polar H, which made
+  every atom-count comparison unequal and silently diverted the RMSD to the
+  superposition branch described in section 8; filtering restores the correct
+  in-place branch.
+- `align_and_rmsd` no longer transposes the atom map in its
+  `ref.GetSubstructMatch(mob)` fallback. That branch raised
+  `RuntimeError: Range Error` whenever the reference was the larger molecule.
+- `extract_ligand_coords_from_pdb` selects altLoc A explicitly. The two BGC `O1`
+  records are altLoc A (equatorial, beta) and altLoc B (axial, alpha) at 0.50
+  occupancy each, 2.264 A apart, not a duplicate atom name as section 1 stated.
+  The grid centre is unchanged: X = -20.982, Y = 8.876, Z = -1.002 over 23 atoms.
+- UNVERIFIED.md section 10 records the finding; section 11 records an audit of
+  the rest of the Phase 3 module.
+- Test guards: each receptor-dependent test is guarded on the file it actually
+  opens, and the three `test_vina_command_*` tests are marked as requiring Open
+  Babel. A clean checkout is now 48 passed, 13 skipped, 0 failed.
+
+### What Is Unaffected
+
+Phases 1 and 2 never touch `LACTOSE_SMILES`. The taloside scaffold was verified
+independently: its parent sugar is the C2 epimer of beta-D-galactopyranose,
+confirmed by inverting C2 and recovering the CCD GAL InChIKey exactly, with C4
+in the galacto configuration, so the axial 4-OH is intact. All 14 lead compounds
+carry that sugar with stereochemistry unchanged. Library generation, Lipinski
+filtering, PAINS screening and lead scoring stand.
+
+`combined_score` does not: 40 per cent of it is the normalised Vina term, so it
+inherits the defect. `lead_score` alone is a Phase 2 output and is unaffected.
+
+### Still Outstanding
+
+The published validation figures (manuscript sections 2.7 and 3.4, Figure S3)
+were produced with the old value and are not recoverable from the corrected
+pipeline. What replaces them has not been measured, and the redock may not pass
+the 2.0 A threshold. `validate_receptor()` also still embeds a conformer with
+ETKDG rather than re-docking the crystal pose's own coordinates, so it is not
+yet a redock in the sense section 2.7 describes.
+
 ## Pipeline Correction and Revalidation (June 2026)
 
 ### What Was Broken

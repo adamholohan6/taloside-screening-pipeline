@@ -245,7 +245,7 @@ For questions or suggestions, please open an issue on GitHub.
 
 ## How to cite
 
-Holohan, A. (2026). *Taloside Screening Pipeline* (Version 2.2.0). Zenodo.
+Holohan, A. (2026). *Taloside Screening Pipeline* (Version 2.3.0). Zenodo.
 https://doi.org/10.5281/zenodo.20476421
 
 The DOI above is the **concept DOI**: it always resolves to the most recent
