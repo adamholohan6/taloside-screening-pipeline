@@ -43,6 +43,9 @@ except ImportError:
     from descriptor_calculator import validate_smiles  # type: ignore
 
 
+logger = logging.getLogger(__name__)
+
+
 def standardize_mol(mol: Chem.Mol) -> Optional[Chem.Mol]:
     """Light standardisation: strip salts (largest fragment), neutralise charges."""
     try:
@@ -57,11 +60,29 @@ def standardize_mol(mol: Chem.Mol) -> Optional[Chem.Mol]:
         return None
 
 
-# beta-D-galactopyranosyl-(1->4)-D-glucopyranose (lactose), CRD ligand in 3ZSJ
+# beta-D-galactopyranosyl-(1->4)-beta-D-glucopyranose (lactose), CRD ligand in 3ZSJ.
+#
+# Derived from the deposited 3ZSJ coordinates (BGC residue 1 + GAL residue 2,
+# altLoc A), not written by hand. Each ring was hydrolysed in silico and matched
+# against its PDB Chemical Component Dictionary reference:
+#   reducing ring     -> CCD BGC, WQZGKKKJIJFFOK-VFUOTHLCSA-N (beta-D-glucopyranose)
+#   non-reducing ring -> CCD GAL, WQZGKKKJIJFFOK-FPRJBGLDSA-N (beta-D-galactopyranose)
+# Disaccharide InChIKey: GUBGYTABKSRVRQ-DCSYEGIMSA-N
+#
+# The previous value, "OC[C@H]1O[C@@H](O[C@@H]2[C@@H](CO)O[C@H](O)[C@H](O)[C@@H]2O)"
+# "[C@H](O)[C@@H](O)[C@@H]1O" (GUBGYTABKSRVRQ-SUUHXISNSA-N), was a different
+# diastereomer: inverted at C1 and C3 of the reducing ring and at C4 of the
+# non-reducing ring. That last inversion makes the non-reducing ring glucose
+# rather than galactose, i.e. it removes the axial 4-OH that the Gal-3 CRD reads.
+# See UNVERIFIED.md section 10.
 LACTOSE_SMILES = (
-    "OC[C@H]1O[C@@H](O[C@@H]2[C@@H](CO)O[C@H](O)[C@H](O)[C@@H]2O)"
-    "[C@H](O)[C@@H](O)[C@@H]1O"
+    "OC[C@H]1O[C@@H](O[C@H]2[C@H](O)[C@@H](O)[C@H](O)O[C@@H]2CO)"
+    "[C@H](O)[C@@H](O)[C@H]1O"
 )
+
+# InChIKey of the crystal ligand, used to assert that the reference ligand above
+# really is the molecule in the receptor before anything is docked against it.
+CRYSTAL_LIGAND_INCHIKEY = "GUBGYTABKSRVRQ-DCSYEGIMSA-N"
 
 # HETATM residue names commonly used for lactose / galactosides in 3ZSJ-like structures
 LIGAND_RESNAMES = frozenset(
@@ -302,14 +323,31 @@ def parse_vina_affinity(stdout: str, stderr: str = "") -> Optional[float]:
 
 
 
-def parse_pdbqt_coords(pdbqt_path: Path) -> np.ndarray:
-    """Parse heavy-atom coordinates from the FIRST pose of a PDBQT file."""
+_PDBQT_H_TYPES = frozenset({"H", "HD", "HS"})
+
+
+def parse_pdbqt_coords(pdbqt_path: Path, heavy_only: bool = True) -> np.ndarray:
+    """Parse coordinates from the FIRST pose of a PDBQT file.
+
+    Open Babel retains polar hydrogens in a ligand PDBQT, so the raw record
+    count is larger than the crystal ligand's heavy-atom count. Leaving them in
+    made every atom-count comparison in validate_receptor() unequal, which
+    silently diverted the RMSD to the superposition branch (UNVERIFIED.md
+    sections 8 and 10). The AutoDock atom type in columns 78-79 identifies them.
+    """
     coords: List[List[float]] = []
     for line in pdbqt_path.read_text(encoding="utf-8", errors="replace").splitlines():
         # AutoDock Vina outputs multiple poses. Stop after reading Model 1.
         if line.startswith("ENDMDL"):
             break
         if line.startswith(("ATOM", "HETATM")):
+            if heavy_only:
+                ad_type = line[77:79].strip().upper()
+                if not ad_type:
+                    name = line[12:16].strip()
+                    ad_type = "".join(c for c in name if c.isalpha())[:1].upper()
+                if ad_type in _PDBQT_H_TYPES:
+                    continue
             try:
                 x = float(line[30:38])
                 y = float(line[38:46])
@@ -338,14 +376,32 @@ def extract_ligand_coords_from_pdb(
         raise FileNotFoundError(f"Receptor PDB not found: {pdb_path}")
 
     lines_by_res: Dict[str, List[str]] = {}
+    dropped_altlocs: List[str] = []
     for line in pdb_path.read_text(encoding="utf-8", errors="replace").splitlines():
         if not (line.startswith("HETATM") or line.startswith("ATOM")):
             continue
         if len(line) < 22:
             continue
         resname = line[17:20].strip()
-        if resname in resnames:
-            lines_by_res.setdefault(resname, []).append(line)
+        if resname not in resnames:
+            continue
+        # 3ZSJ models the reducing-end anomeric oxygen O1 in two alternate
+        # positions, altLoc A (equatorial, beta) and altLoc B (axial, alpha),
+        # at 0.50 occupancy each and 2.26 A apart. RDKit's PDB reader keeps only
+        # the first and discards the other without comment, so the choice was
+        # being made silently. Make it explicit: keep altLoc A, matching the
+        # deposited residue name BGC (beta-D-glucopyranose).
+        altloc = line[16]
+        if altloc not in (" ", "A"):
+            dropped_altlocs.append(f"{line[12:16].strip()}/{resname}/{altloc}")
+            continue
+        lines_by_res.setdefault(resname, []).append(line)
+
+    if dropped_altlocs:
+        logger.info(
+            "Crystal ligand has alternate conformations; kept altLoc A, dropped: %s",
+            ", ".join(dropped_altlocs),
+        )
 
     if not lines_by_res:
         raise ValueError(
@@ -411,13 +467,20 @@ def align_and_rmsd(ref_mol: Chem.Mol, mob_mol: Chem.Mol) -> float:
     if ref.GetNumConformers() == 0 or mob.GetNumConformers() == 0:
         raise ValueError("Both molecules require 3D coordinates for RMSD")
 
+    # GetSubstructMatch(q) returns, for each atom i of the QUERY q, the index of
+    # the corresponding atom in the molecule it was called on. So the query side
+    # supplies range(len(match)) and the called-on side supplies match itself.
     match = mob.GetSubstructMatch(ref)
     if not match:
         match = ref.GetSubstructMatch(mob)
         if not match:
             raise ValueError("No substructure match for RMSD calculation")
-        ref_idx = list(range(len(match)))
-        mob_idx = list(match)
+        # Here the query is mob and the match indexes ref -- the reverse of the
+        # branch below. Assigning these the same way round silently scrambles the
+        # pairing, and raises "Range Error" outright whenever ref is the larger
+        # molecule. See UNVERIFIED.md section 10.
+        mob_idx = list(range(len(match)))
+        ref_idx = list(match)
     else:
         mob_idx = list(match)
         ref_idx = list(range(len(match)))
@@ -750,6 +813,32 @@ class VinaDocking:
         lactose = Chem.MolFromSmiles(self.config.lactose_smiles)
         if lactose is None:
             raise ValueError("Invalid lactose SMILES in DockingConfig")
+
+        # The reference ligand must BE the crystal ligand, stereochemistry
+        # included. Comparing only constitution is what let a diastereomer whose
+        # non-reducing ring is glucose rather than galactose stand in for lactose
+        # against a beta-galactoside-binding lectin (UNVERIFIED.md section 10).
+        # Substructure matching and RMSD both ignore chirality by default, so
+        # nothing downstream of here can detect the substitution.
+        crystal_key = Chem.MolToInchiKey(crystal_mol)
+        reference_key = Chem.MolToInchiKey(lactose)
+        if reference_key != crystal_key:
+            same_skeleton = reference_key.split("-")[0] == crystal_key.split("-")[0]
+            raise AssertionError(
+                "Validation ligand is not the crystal ligand.\n"
+                f"  crystal {self.config.receptor_pdb.name}: {crystal_key}\n"
+                f"  DockingConfig.lactose_smiles:            {reference_key}\n"
+                + (
+                    "  Same constitution, different stereochemistry: the reference "
+                    "ligand is a diastereomer of the crystal ligand, so a redock "
+                    "against it validates nothing."
+                    if same_skeleton
+                    else "  Different constitution entirely."
+                )
+            )
+        self.logger.info(
+            "[validate] Reference ligand matches the crystal ligand: %s", crystal_key
+        )
 
         std = standardize_mol(lactose) or lactose
         embedded, status = embed_ligand_3d(std)

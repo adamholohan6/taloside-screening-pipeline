@@ -45,6 +45,14 @@ MW range: 490–579 Da · LogP range: 0.54–1.91 · TPSA: 168–211 Å²
 The two 2-nitrophenyl analogues fail Lipinski (HBA = 13 > threshold 12) and
 are retained in `03_lipinski_failed.csv` for reference.
 
+> **The three docking rows above are not supported.** The receptor validation
+> that the Phase 3 results rest on was run against the wrong molecule: the
+> reference ligand encoded a diastereomer of lactose whose non-reducing ring is
+> glucose, not galactose, so it carried none of the axial 4-OH that the Gal-3
+> CRD recognises. See [`UNVERIFIED.md`](UNVERIFIED.md) §10, with §7 and §8 for
+> the measurements that led there. The Phase 2 rows — generation, Lipinski,
+> PAINS and lead scoring — do not depend on it and are unaffected.
+
 ---
 
 ## Installation
@@ -166,9 +174,12 @@ pytest                  # run all 53 tests
 pytest -m unit          # unit tests only (no external tools required)
 ```
 
-All tests are self-contained. Phase 3 unit tests mock the Vina subprocess;
-only `test_embed_and_pdbqt_benzene` and `test_ligand_pdbqt_has_charges_and_torsions`
-require Open Babel to be on PATH.
+All tests are self-contained. Phase 3 unit tests mock the Vina subprocess.
+Open Babel must be on PATH for `test_embed_and_pdbqt_benzene`,
+`test_ligand_pdbqt_has_charges_and_torsions` and the three `test_vina_command_*`
+tests, which construct a `VinaDocking` and so hit its fail-fast dependency check.
+Tests needing the untracked structures under `data/docking/` are guarded on the
+particular file each one opens, so a clean checkout skips rather than errors.
 
 ---
 
