@@ -1,5 +1,44 @@
 # CHANGELOG
 
+## Atom Correspondence in the Validation RMSD (December 2026)
+
+The in-place RMSD that `validate_receptor` gates on had no atom correspondence.
+It subtracted two coordinate arrays element by element, and those arrays were
+filled in file order: PDB deposition order for the crystal ligand, Open Babel's
+SMILES-derived order for the docked one. Six of the twenty-three heavy-atom
+positions compared a carbon against an oxygen.
+
+Comparing the deposited 3ZSJ ligand against **itself** in the two orders gives
+4.242 Å — same molecule, same pose, zero displacement — against a 2.0 Å
+threshold. The gate could not pass for any pose whatsoever.
+
+This was a regression introduced by v2.3.0. Before it, `parse_pdbqt_coords`
+retained polar hydrogens, the atom counts were unequal, and the metric took the
+branch that establishes correspondence by substructure match. Making the counts
+equal routed it to the branch that has none. The pre-v2.3.0 figure is not clean
+either: it ran through `align_and_rmsd` while that function still had the
+transposed atom map. No release of this repository has reported a correct
+validation RMSD until now.
+
+The published conclusions are unaffected. Both pieces of evidence they rest on —
+centroid offsets, which are invariant under permutation, and `--score_only`
+energies, which involve no pairing — never passed through this metric.
+
+**Changed.** `validate_receptor` pairs atoms through the new
+`pose_to_crystal_atom_map` before computing anything; the correspondence-free
+branch is removed rather than repaired. Validation now logs the in-place RMSD,
+the superposed RMSD and the centroid offset, which on this system disagree by a
+factor of five. `tests/test_validation_rmsd.py` adds four regression tests,
+three of which need no data files.
+
+**Also recorded.** Hydrated docking is now tested rather than listed as
+untested: 30 displaceable waters change placement by 0.070 Å against a matched
+dry control on identical AD4 maps. With correspondence restored the Vina arm
+gives 6.343 Å in place and 1.166 Å superposed — the conformer is right and the
+placement is wrong. UNVERIFIED.md §14 has both, with caveats, and §8, §10, §12
+and §13 are marked as superseded on their RMSD figures.
+
+
 ## Water Test, and an Independent Reproduction (December 2026)
 
 2.3.1 concluded that the redock failure lies in the Vina scoring function and

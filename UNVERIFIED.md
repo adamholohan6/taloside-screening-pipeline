@@ -199,6 +199,13 @@ submission, since it is a number a reviewer can check directly.
 
 ## 8. The lactose validation reports a superposition RMSD, not a placement RMSD
 
+> **The in-place RMSD figures in this section are superseded.** They were
+> computed by a metric with no atom correspondence; see §14 for the defect,
+> its magnitude and the corrected measurements. The conclusions of this
+> section rest on the centroid offsets and `--score_only` energies, which
+> are unaffected.
+
+
 `validate_receptor()` picks its RMSD metric by atom count:
 
 * counts equal -> `compute_rmsd(..., align=False)`, an in-place RMSD in the
@@ -332,6 +339,13 @@ are not already itemised in this file.
 ---
 
 ## 10. The validation ligand is not lactose, and contains no galactose at all
+
+> **The in-place RMSD figures in this section are superseded.** They were
+> computed by a metric with no atom correspondence; see §14 for the defect,
+> its magnitude and the corrected measurements. The conclusions of this
+> section rest on the centroid offsets and `--score_only` energies, which
+> are unaffected.
+
 
 §7 left the cause of the redock discrepancy unidentified, and §8 attributed the
 7.9 Å placement error to the choice of RMSD metric. The metric defect in §8 is
@@ -549,6 +563,13 @@ the manuscript numbers not itemised in this file.
 
 ## 12. The corrected redock still fails: the ligand was not the cause
 
+> **The in-place RMSD figures in this section are superseded.** They were
+> computed by a metric with no atom correspondence; see §14 for the defect,
+> its magnitude and the corrected measurements. The conclusions of this
+> section rest on the centroid offsets and `--score_only` energies, which
+> are unaffected.
+
+
 Run on 2026-12-11 against the same receptor that produced the published results
 (`data/docking/3ZSJ_clean.pdbqt`, unchanged), Vina 1.2.7, Open Babel 3.1.1,
 `seed=42`, with the corrected `LACTOSE_SMILES` from §10 and the heavy-atom
@@ -608,6 +629,13 @@ repository should be read as evidence either way.
 ---
 
 ## 13. The bridging waters are not the cause either, and the failure reproduces on a second receptor
+
+> **The in-place RMSD figures in this section are superseded.** They were
+> computed by a metric with no atom correspondence; see §14 for the defect,
+> its magnitude and the corrected measurements. The conclusions of this
+> section rest on the centroid offsets and `--score_only` energies, which
+> are unaffected.
+
 
 §12 concluded that the failure lies in the scoring function and that receptor
 preparation does not address it. That conclusion was asserted rather than
@@ -795,3 +823,200 @@ Blanchard, "Taloside Inhibitors of Galectin-1 and Galectin-3", *Chem. Biol. Drug
 Des.* 79(3):339–346 (2012) — is itself built on crystal structures (PDB 3T1L,
 3T1M, 3T2T), not on docking. The `combined_score` ranking in `phase3_output/`
 should not be read as evidence about which compounds to make.
+
+
+---
+
+## 14. The validation metric had no atom correspondence, so the gate could never pass
+
+Every in-place RMSD in §8, §10, §12 and §13, and in the v2.3.0, v2.3.1 and
+v2.3.2 release notes, was computed by a metric that pairs unrelated atoms. The
+defect was introduced by this repository's own v2.3.0 fix and went unnoticed
+through three releases.
+
+### What the code did
+
+`validate_receptor` chose between two metrics by atom count:
+
+```python
+if crystal_coords.shape[0] == docked_coords.shape[0]:
+    rmsd = compute_rmsd(crystal_coords, docked_coords, align=False)
+else:
+    rmsd = align_and_rmsd(crystal_mol, docked_mol)
+```
+
+`compute_rmsd(align=False)` is `coords_a - coords_b`, element by element, with no
+atom correspondence established. `parse_pdbqt_coords` returns atoms in file
+order. The crystal ligand's file order is PDB deposition order; the docked
+ligand's is Open Babel's, which follows the SMILES. Those orders are unrelated:
+
+```
+crystal (PDB order)        C C C C C C O O O O O O C C C C C C O O O O O
+docked  (Open Babel order) O C O C C C C O O O C O C C C C O C O O O C O
+```
+
+Six of the twenty-three positions compare a carbon against an oxygen.
+
+### The magnitude, which needs no docking to establish
+
+Take the deposited 3ZSJ ligand and compare it against **itself**, once in PDB
+order and once in SMILES order. Same molecule, same pose, zero displacement:
+
+| | |
+|---|---|
+| ordering artefact, crystal against itself | **4.242 Å** |
+| validation threshold | 2.000 Å |
+
+A perfectly reproduced crystal pose scores 4.242 Å on this metric. **The gate
+could not pass for any pose whatsoever.** It never tested the docking.
+
+### Provenance
+
+This is a regression introduced in v2.3.0. Before that release
+`parse_pdbqt_coords` retained polar hydrogens, the atom counts were unequal (35
+against 23), and the metric took the `else` branch — which establishes
+correspondence by substructure match. The `heavy_only` fix in v2.3.0 made the
+counts equal at 23 and so routed the metric to the branch that has no
+correspondence at all.
+
+The pre-v2.3.0 figure is not clean either. It went through `align_and_rmsd`
+while that function still had the transposed atom map fixed in v2.3.0, so its
+pairing was scrambled too, by a different mechanism. **No version of this
+repository has computed a correct validation RMSD.**
+
+### What this does not change
+
+The published conclusions stand, because the two pieces of evidence they rest on
+never passed through this metric.
+
+The centroid offset is a mean over all atoms and is therefore invariant under
+permutation; reorder the atoms however you like and the centre of mass does not
+move. The `--score_only` figures are energies rather than comparisons between
+two structures, so there is no pairing in them to get wrong. §12's and §13's
+diagnosis — that this is a scoring and ranking failure rather than a sampling
+one — is untouched.
+
+### Measurements with correspondence restored
+
+One run per arm. Receptor rebuilt from 3ZSJ with Open Babel; 23 heavy atoms;
+grid centred on the crystal ligand at (−20.982, 8.876, −1.002); seed 42,
+exhaustiveness 8. The two AD4 arms share one set of AutoGrid4 maps, so they
+differ in nothing but the displaceable waters.
+
+| arm | in place | superposed | centroid | affinity |
+|---|---|---|---|---|
+| Vina scoring, dry | 6.343 Å | 1.166 Å | 4.422 Å | −4.82 |
+| AD4 scoring, dry (control) | 9.101 Å | 2.363 Å | 7.253 Å | −4.11 |
+| AD4 scoring, hydrated (30 W) | 9.171 Å | 2.377 Å | 7.351 Å | −2.99 |
+
+For the Vina arm the old metric reported 6.767 Å against the correct 6.343 Å, a
+difference of 0.42 Å. Where a pose is grossly displaced the displacement
+dominates the mispairing, which is why the published figures were wrong in
+method without being wrong in outcome.
+
+**The superposed column is the informative one.** After optimal superposition
+the docked conformer matches the crystal conformer to 1.166 Å under Vina
+scoring, while sitting 4.422 Å away by centroid. The search reproduces the bound
+ligand's internal geometry; the placement is what is wrong. This is the
+quantitative form of what Gauto *et al.* reported for this protein in 2013, and
+§8's distinction between a placement RMSD and a superposition RMSD turns out to
+be the diagnostic rather than a bookkeeping detail.
+
+### Hydrated docking does not recover the pose
+
+§13 listed hydrated docking (Forli & Olson, *J. Med. Chem.* 55:623–638, 2012) as
+untested rather than ruled out. It is now tested. Meeko 0.8.0 attaches **30** W
+atoms to the corrected lactose, and the W affinity map was derived from the OA
+and HD maps with Meeko's own `WaterMapBuilder` at the published defaults (mix
+`best`, entropy 0.0, oxygen weight 1.0, hydrogen boost 1.0; the mix selected OA
+at 54.0% of grid points and HD at 46.0%).
+
+Against the dry control on identical maps, 30 displaceable waters change
+placement by **0.070 Å**. In hindsight this is unsurprising: the protocol's
+demonstrated benefit is for fragment-sized ligands, and thirty waters on an
+eight-hydroxyl disaccharide is far outside the regime it was validated in. The
+waters that matter here belong to the *site* and have defined positions in it,
+which is not what hydrating the ligand's own hydrogen-bond vectors reconstructs.
+
+Note also that the protocol requires the AD4 scoring function — its authors
+advise against running it with Vina or Vinardo — and AD4 places this ligand
+worse than Vina does, 9.101 Å against 6.343 Å. So hydrated docking cannot
+rescue Phase 3 as built, whatever it did for placement, because Phase 3 scores
+with Vina and the protocol is not available there.
+
+### The ranking inversion on both scoring functions
+
+Scored in its own crystallographic coordinates on the same AD4 maps, the lactose
+pose comes out at **−0.318 kcal/mol** against −4.11 for the off-site pose AD4
+docks it into: AD4 ranks the correct answer about 3.8 kcal/mol worse than its
+preferred wrong one. Under Vina's default function the inversion is 0.6 to
+1.6 kcal/mol depending on receptor preparation.
+
+The inversion is therefore reproduced on two scoring functions, two receptor
+preparations, with and without crystallographic waters, and with and without
+displaceable waters.
+
+### A note on the PDB caveat for 3ZSJ
+
+3ZSJ carries a `CAVEAT` record: `BGC B 1 HAS WRONG CHIRALITY AT ATOM C1`. This
+does **not** affect the v2.3.0 ligand correction, which was derived from those
+coordinates. Only `O1` is disordered: 22 atoms sit at blank altLoc with `O1`
+modelled at A and B. The altLoc A build gives BGC C1 = R, and β-D-glucopyranose
+computed from the CCD reference entry is also R, so altLoc A is the β anomer the
+residue name requires. The caveat concerns the axial B position, which is α and
+which the pipeline drops. The explicit altLoc A selection added in v2.3.0 picks
+the correct one, and the caveat corroborates that choice rather than undermining
+it.
+
+### Caveats on the measurements above
+
+- One run per arm; no replicates. Vina's seed reproducibility holds only at a
+  fixed thread count, and pose placement varied by about 2.5 Å of centroid
+  offset between two runs at seed 42 that differed only in `--cpu`. No single
+  RMSD here should be quoted as the value for its arm.
+- Receptor charges are Gasteiger, from Open Babel. AD4 was parameterised against
+  the `prepare_receptor4.py` charge model, so the absolute AD4 scores are not
+  comparable with published AD4 figures. The hydrated-against-dry contrast is
+  internally controlled — same maps, same charges — and is unaffected.
+- The AutoGrid box is 54 points at 0.375 Å = 20.25 Å, against the 20.0 Å box
+  used for the Vina arm.
+- Hydrogens on the crystal pose were added by RDKit, not taken from the
+  deposition. 3ZSJ models hydrogens at 0.86 Å resolution, so the
+  −0.318 kcal/mol figure is worth recomputing from the deposited positions.
+- Atom correspondence for the AD4 arms came from Meeko's own
+  `REMARK SMILES IDX` records, which is exact. For the Vina arm it came from a
+  constitutional substructure match returning a full 23-atom mapping.
+- Vina here is the conda-forge build `f458505-mod`, not the 1.2.7 release binary
+  used for the 7.826 Å figure measured on the author's own machine.
+- A PDBQT stores coordinates to three decimal places, which puts a floor of a
+  few times 10⁻⁴ Å on any RMSD computed from a pose file.
+
+### What changed in the code
+
+`validate_receptor` now pairs atoms before computing anything. The `if` branch
+was **removed rather than repaired**: there is no atom count at which raw
+element-wise subtraction is a correct RMSD. `pose_to_crystal_atom_map` recovers
+the pairing exactly — Open Babel does not alter coordinates when writing the
+ligand PDBQT and Vina preserves input atom order, so matching the input file
+against the embedded conformer identifies each row, and a chirality-aware
+substructure match carries that onto the crystal ligand. It raises rather than
+guessing if the match is absent, partial or not a bijection, and warns if more
+than one mapping exists.
+
+Validation now logs three numbers — in-place RMSD, superposed RMSD and centroid
+offset — because they answer different questions and here they disagree by a
+factor of five. The threshold still gates on the in-place value.
+
+`tests/test_validation_rmsd.py` adds four regression tests. Three need no data
+files and run in CI; the fourth pins the 4.242 Å artefact against the deposited
+structure when it is present.
+
+### Still untested
+
+- Water-site-biased docking, Gauto's own remedy, which recovered
+  LacNAc–galectin-3 at 0.5 Å ranked first. Needs an MD run of the apo CRD.
+- Flexible receptor side chains.
+- MM-GBSA or MM-PBSA rescoring after explicit-solvent MD from the
+  crystallographic pose.
+- Co-folding (AlphaFold3, Boltz) as an orthogonal placement check.
+- Replicates of everything above.

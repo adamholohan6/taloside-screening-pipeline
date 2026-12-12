@@ -47,15 +47,31 @@ are retained in `03_lipinski_failed.csv` for reference.
 
 > **The three docking rows above are not supported.** The receptor validation
 > that the Phase 3 results rest on does not reproduce the crystallographic
-> lactose pose: the docked pose sits 7.8 Å off site, and correcting a separate
-> defect in the reference ligand (which encoded a diastereomer of lactose whose
-> non-reducing ring is glucose, not galactose) changed that by 0.028 Å. The
-> cause appears to be the Vina scoring function itself, which ranks the
-> crystallographic pose below off-site alternatives for this ligand. See
-> [`UNVERIFIED.md`](UNVERIFIED.md) §12 for the measurement, §10 for the ligand
-> defect, and §7-§8 for what led there. The Phase 2 rows — generation,
-> Lipinski, PAINS and lead scoring — do not depend on any of this and are
-> unaffected.
+> lactose pose. The docked ligand sits 4.4–7.4 Å off site by centroid offset,
+> and scored in its own crystallographic coordinates the lactose pose ranks
+> *below* the off-site pose Vina chooses — by 0.6 to 1.6 kcal/mol under Vina's
+> default function and 3.8 under AD4. This is a scoring and ranking failure, not
+> a sampling one: after superposition the docked conformer matches the crystal
+> conformer to 1.17 Å, so the search reproduces the shape and the scoring
+> function misplaces it.
+>
+> Six candidate causes have been eliminated with controls: the reference ligand
+> (which encoded a diastereomer of lactose whose non-reducing ring is glucose,
+> not galactose — a real defect, fixed in v2.3.0, but worth only 0.028 Å),
+> receptor preparation, the crystallographic bridging waters restored rigidly, a
+> matched non-bridging water control, the Vinardo scoring function, and the
+> published hydrated-docking protocol with 30 displaceable waters (0.070 Å
+> against its own control).
+>
+> **Separately, the RMSD figures quoted in v2.3.0 to v2.3.2 were computed by a
+> defective metric** that paired unrelated atoms, under which a perfectly
+> reproduced crystal pose scores 4.242 Å against a 2.0 Å threshold — so the
+> validation gate could not pass for any pose. Fixed in v2.4.0. See
+> [`UNVERIFIED.md`](UNVERIFIED.md) §14 for that and for the corrected
+> measurements, §12–§13 for the elimination series, §10 for the ligand defect.
+>
+> The Phase 2 rows — generation, Lipinski, PAINS and lead scoring — do not
+> depend on any of this and are unaffected.
 
 ---
 
