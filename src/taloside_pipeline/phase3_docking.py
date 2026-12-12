@@ -461,7 +461,14 @@ def compute_rmsd(coords_a: np.ndarray, coords_b: np.ndarray, *, align: bool = Fa
 
 
 def align_and_rmsd(ref_mol: Chem.Mol, mob_mol: Chem.Mol) -> float:
-    """MCS-based heavy-atom RMSD after alignment."""
+    """MCS-based heavy-atom RMSD after alignment.
+
+    No longer used by ``validate_receptor``. It needs the docked pose parsed back
+    into RDKit, which is fragile for a PDBQT, and ``pose_to_crystal_atom_map``
+    establishes the same correspondence without that step. Kept because it
+    reports a superposition RMSD from two molecules alone, which is useful
+    outside the validation path (UNVERIFIED.md sections 8 and 14).
+    """
     ref = Chem.Mol(ref_mol)
     mob = Chem.Mol(mob_mol)
     if ref.GetNumConformers() == 0 or mob.GetNumConformers() == 0:
@@ -487,6 +494,104 @@ def align_and_rmsd(ref_mol: Chem.Mol, mob_mol: Chem.Mol) -> float:
 
     rmsd = rdMolAlign.AlignMol(mob, ref, atomMap=list(zip(mob_idx, ref_idx)))
     return float(rmsd)
+
+
+def pose_to_crystal_atom_map(
+    reference_mol: Chem.Mol,
+    embedded_mol: Chem.Mol,
+    ligand_pdbqt: Path,
+    crystal_mol: Chem.Mol,
+    *,
+    tolerance: float = 1e-2,
+) -> List[int]:
+    """Pair each heavy atom of a docked pose with its atom in the crystal ligand.
+
+    Returns ``crystal_rows``: a list of length N, the pose's heavy-atom count,
+    where ``crystal_rows[k]`` is the row of the crystal ligand's coordinate
+    array holding the atom that the pose's k-th heavy atom corresponds to.
+
+    Why this exists. ``compute_rmsd`` subtracts two coordinate arrays element by
+    element, and ``parse_pdbqt_coords`` returns atoms in file order. The crystal
+    ligand's file order is PDB deposition order; the docked ligand's is Open
+    Babel's, which follows the SMILES. Those orders differ, and six of lactose's
+    twenty-three heavy-atom positions pair a carbon against an oxygen under
+    them. Comparing the crystal ligand against ITSELF in the two orders gives
+    4.242 A for a molecule that has not moved. The threshold is 2.0 A, so the
+    validation gate could not pass for any pose whatsoever. That was the state
+    of this module from v2.3.0 to v2.3.2 (UNVERIFIED.md section 14).
+
+    The mapping is exact rather than inferred. Open Babel does not alter
+    coordinates when writing the ligand PDBQT, and Vina preserves input atom
+    order in its output poses, so matching the input PDBQT's coordinates against
+    ``embedded_mol``'s conformer recovers which reference atom each file row is.
+    A chirality-aware substructure match then carries that onto the crystal
+    ligand.
+    """
+    conf = embedded_mol.GetConformer()
+    heavy = [a.GetIdx() for a in embedded_mol.GetAtoms() if a.GetAtomicNum() > 1]
+    if len(heavy) != reference_mol.GetNumAtoms():
+        raise AssertionError(
+            f"Embedded conformer has {len(heavy)} heavy atoms against the "
+            f"reference molecule's {reference_mol.GetNumAtoms()}"
+        )
+    for ref_idx, emb_idx in enumerate(heavy):
+        if (
+            embedded_mol.GetAtomWithIdx(emb_idx).GetAtomicNum()
+            != reference_mol.GetAtomWithIdx(ref_idx).GetAtomicNum()
+        ):
+            raise AssertionError(
+                "Heavy-atom order diverges between the embedded conformer and the "
+                f"reference molecule at index {ref_idx}"
+            )
+    ref_xyz = np.array([list(conf.GetAtomPosition(i)) for i in heavy], dtype=float)
+
+    file_xyz = parse_pdbqt_coords(ligand_pdbqt)
+    if file_xyz.shape[0] != ref_xyz.shape[0]:
+        raise AssertionError(
+            f"{ligand_pdbqt.name} holds {file_xyz.shape[0]} heavy atoms against "
+            f"the reference molecule's {ref_xyz.shape[0]}"
+        )
+
+    file_to_reference: List[int] = []
+    for row in file_xyz:
+        distances = np.linalg.norm(ref_xyz - row, axis=1)
+        nearest = int(np.argmin(distances))
+        if distances[nearest] > tolerance:
+            raise AssertionError(
+                "Could not match a ligand PDBQT atom to the embedded conformer "
+                f"within {tolerance} A; the closest was "
+                f"{distances[nearest]:.4f} A. Open Babel appears to have altered "
+                "coordinates, so atom order cannot be recovered this way."
+            )
+        file_to_reference.append(nearest)
+    if sorted(file_to_reference) != list(range(ref_xyz.shape[0])):
+        raise AssertionError(
+            "Coordinate matching between the ligand PDBQT and the embedded "
+            "conformer is not a bijection; two atoms may be superimposed."
+        )
+
+    matches = crystal_mol.GetSubstructMatches(
+        reference_mol, uniquify=False, useChirality=True, maxMatches=2
+    )
+    if not matches:
+        raise AssertionError(
+            "No chirality-aware substructure match between the reference ligand "
+            "and the crystal ligand, so their atoms cannot be paired."
+        )
+    if len(matches) > 1:
+        logger.warning(
+            "[validate] The reference ligand maps onto the crystal ligand in more "
+            "than one way, so the RMSD below is for the first mapping and is an "
+            "upper bound. A symmetry-corrected value would need rdMolAlign.GetBestRMS."
+        )
+    reference_to_crystal = matches[0]
+    if len(reference_to_crystal) != reference_mol.GetNumAtoms():
+        raise AssertionError(
+            "Substructure match is partial, so some pose atoms have no crystal "
+            "counterpart."
+        )
+
+    return [reference_to_crystal[ref_idx] for ref_idx in file_to_reference]
 
 
 class VinaDocking:
@@ -875,47 +980,60 @@ STDERR:
             
 
         docked_coords = parse_pdbqt_coords(pose_out)
+        if docked_coords.shape[0] != crystal_coords.shape[0]:
+            raise AssertionError(
+                f"Docked pose holds {docked_coords.shape[0]} heavy atoms against "
+                f"the crystal ligand's {crystal_coords.shape[0]}; the two cannot "
+                "be compared."
+            )
 
-        if crystal_coords.shape[0] == docked_coords.shape[0]:
-            rmsd = compute_rmsd(crystal_coords, docked_coords, align=False)
-        else:
-            # --- NEW FIX: Clean PDBQT before RDKit parsing ---
-            clean_lines = []
-            for line in pose_out.read_text(encoding="utf-8", errors="replace").splitlines():
-                if line.startswith("ENDMDL"):
-                    break  # Stop after the best pose
-                if line.startswith(("ATOM", "HETATM")):
-                    # Reliably extract the element symbol from the atom name (columns 13-16 in PDB format)
-                    # Strip spaces and numbers (e.g., " O1 " -> "O", "C2" -> "C")
-                    atom_name = line[12:16].strip()
-                    element = "".join([c for c in atom_name if c.isalpha()])
-                    if not element:
-                        element = "C"  # Fallback safety
-                    
-                    # Pad the line to 76 chars, then add the correct element symbol right-justified
-                    clean_line = line[:76].ljust(76) + element.rjust(2)
-                    clean_lines.append(clean_line)
-                else:
-                    clean_lines.append(line)
-            
-            clean_pdb_block = "\n".join(clean_lines)
-            docked_mol = Chem.MolFromPDBBlock(clean_pdb_block, sanitize=True, removeHs=True)
-            
-            if docked_mol is None or docked_mol.GetNumConformers() == 0:
-                raise AssertionError("Could not parse docked lactose pose for RMSD")
-            rmsd = align_and_rmsd(crystal_mol, docked_mol)
-
-        # Record the measured value, not just pass/fail. Under an unseeded Vina
-        # this RMSD is a per-run sample (UNVERIFIED.md section 7), so a run that
-        # only reports "passed" hides how close to the threshold it landed.
-        self.logger.info(
-            f"[validate] Lactose redock RMSD: {rmsd:.3f} A "
-            f"(threshold {self.config.rmsd_threshold_angstrom:.1f} A)"
+        # Atoms are paired before any RMSD is computed. Comparing the two
+        # coordinate arrays in file order instead pairs unrelated atoms, and
+        # reports 4.242 A for a pose identical to the crystal one -- above the
+        # 2.0 A threshold, so the gate could not pass for any pose at all. That
+        # was this function's behaviour from v2.3.0 to v2.3.2, and the branch
+        # that did it has been removed rather than repaired: there is no atom
+        # count at which raw element-wise subtraction is a correct RMSD
+        # (UNVERIFIED.md section 14).
+        crystal_rows = pose_to_crystal_atom_map(
+            lactose, embedded, lactose_pdbqt, crystal_mol
         )
+        paired_crystal = crystal_coords[crystal_rows]
+
+        rmsd = compute_rmsd(paired_crystal, docked_coords, align=False)
+        rmsd_superposed = compute_rmsd(paired_crystal, docked_coords, align=True)
+        centroid_offset = float(
+            np.linalg.norm(crystal_coords.mean(axis=0) - docked_coords.mean(axis=0))
+        )
+
+        # Three numbers rather than one. They answer different questions and on
+        # this system they disagree by a factor of five. In-place is placement,
+        # and is what the threshold gates on. Superposed is conformation alone.
+        # The centroid offset is a mean over all atoms and so is invariant under
+        # atom ordering, which makes it the one figure no pairing bug can
+        # corrupt. Under an unseeded Vina all three are per-run samples
+        # (UNVERIFIED.md section 7).
+        self.logger.info(
+            "[validate] Lactose redock: in-place RMSD %.3f A (threshold %.1f A), "
+            "superposed RMSD %.3f A, centroid offset %.3f A",
+            rmsd,
+            self.config.rmsd_threshold_angstrom,
+            rmsd_superposed,
+            centroid_offset,
+        )
+        if rmsd > 0 and rmsd_superposed < rmsd / 2:
+            self.logger.info(
+                "[validate] The conformer is reproduced considerably better than "
+                "the placement, which points to a scoring or ranking failure "
+                "rather than a sampling one (UNVERIFIED.md sections 12 to 14)."
+            )
 
         if rmsd >= self.config.rmsd_threshold_angstrom:
             raise AssertionError(
-                f"Receptor validation failed: lactose redock RMSD {rmsd:.3f} A >= {self.config.rmsd_threshold_angstrom:.1f} A threshold"
+                f"Receptor validation failed: lactose redock in-place RMSD "
+                f"{rmsd:.3f} A >= {self.config.rmsd_threshold_angstrom:.1f} A "
+                f"threshold (superposed {rmsd_superposed:.3f} A, centroid offset "
+                f"{centroid_offset:.3f} A)"
             )
 
         return True
