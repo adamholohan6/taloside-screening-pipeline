@@ -1020,3 +1020,133 @@ structure when it is present.
   crystallographic pose.
 - Co-folding (AlphaFold3, Boltz) as an orthogonal placement check.
 - Replicates of everything above.
+
+## 15. The 57I validation figure was a constant, and the experiment was cross-docking
+
+> **This section withdraws the manuscript's 0.48 Å figure** (abstract, §2.7,
+> §3.4, Figure S4). `manuscript/REVISION_NOTES.md` previously recorded that
+> figure as "Re-verified as correct". That entry is wrong. It is superseded
+> here.
+
+The manuscript reports a heavy-atom RMSD of 0.48 Å over the pyranose ring core
+(C1–C5, O5) and asserts, on that basis, that *the top-ranked pose reproduced the
+crystal binding mode* and that *the protocol recovers the correct binding pose*.
+Two independent defects mean the figure could not have supported either claim.
+
+### 15.1 The atom correspondence came from file position
+
+`scripts/validation/compute_57i_pyranose_rmsd.py` paired the crystal side by
+atom name and the docked side by `docked[:6]`, on a stated assumption:
+
+> The PDBQT ROOT block is the rigid core written first by the ligand
+> preparation step, so its leading six atoms correspond to RING_ATOMS in the
+> same order.
+
+The window is right and the order is not. The committed pose's `ROOT` block is
+`[C, OA, C, C, C, C]` — the ring oxygen sits at index 1, not index 5. Of the
+twelve cyclic correspondences only two are element-consistent, `[2,3,4,5,0,1]`
+(0.477 Å) and `[0,5,4,3,2,1]` (0.038 Å). Substituent connectivity separates them
+uniquely: crystal C5 is the only ring carbon with an exocyclic carbon neighbour
+and crystal C1 the only ring carbon bonded to two oxygens; docked index 2 and
+index 0 are the respective matches. `[0,5,4,3,2,1]` satisfies both markers and
+`[2,3,4,5,0,1]` fails both. The script's `[0,1,2,3,4,5]` also fails both.
+
+So index 0 really is C1 and the ring is then traversed backwards. That is why
+the wrong number looked plausible rather than absurd: the reversal is the σ-d
+mirror of a chair through C1 and C4, and a proper-rotation fit cannot absorb an
+improper operation. Applying the same reversal to a single ring and comparing it
+against **itself** gives 0.4873 Å for the docked ring and 0.4780 Å for the
+crystal ring, against the cross-structure value of 0.4822 Å — within 0.005 Å.
+Allowing a reflection in the fit drops both self-tests to about 0.09 Å. The
+published 0.48 Å is the chirality residual of a pyranose chair, not a
+measurement of the docked pose.
+
+### 15.2 The metric is invariant across poses, so it could not fail
+
+AutoDock Vina treats the PDBQT `ROOT` as a rigid body. The six ring atoms are
+that ROOT (`TORSDOF 11`, 13 active torsions, none in the ring), so their internal
+geometry is identical in every pose Vina emits. A Kabsch-superposed RMSD over
+them removes rigid-body placement. The consequence, measured over all three
+poses in the committed file:
+
+| pose | Vina | ring Kabsch | ring in-place | full ligand, in place |
+|---|---|---|---|---|
+| 1 | −5.558 | **0.038 Å** | 0.825 Å | ≥ 2.292 Å |
+| 2 | −5.510 | **0.038 Å** | 0.535 Å | ≥ 2.086 Å |
+| 3 | −5.193 | **0.038 Å** | 5.757 Å | ≥ 4.524 Å |
+
+Spread 0.0001 Å, including for a pose sitting 5.757 Å out of place. The figure
+is a constant. It measures agreement between RDKit's ETKDGv3/MMFF94 chair and
+the crystal chair — a ligand-preparation result with docking playing no part —
+and 0.038 Å is below 7RGX's own deposited coordinate error (ESU 0.072 Å
+maximum-likelihood, 0.112 Å R-value based) in any case.
+
+The script compounded this by holding `MANUSCRIPT_RMSD = 0.48` with
+`TOLERANCE = 0.05` and exiting 0 on a match. A check that confirms a
+pose-independent quantity cannot detect a wrong pose.
+
+### 15.3 What the corrected measurement shows
+
+Full-ligand figures above are a lower bound: each crystal atom is credited with
+the distance to the nearest docked atom of the same element, which understates
+any connectivity-constrained correspondence. A Hungarian assignment over
+element-respecting bijections gives 2.731 Å for the top pose. Either way the
+full ligand exceeds the pipeline's 2.0 Å threshold **under any atom
+correspondence**, with one benzoyl phenyl ring displaced up to 6.1 Å.
+
+But the contact pattern is recovered in full. Of the seven 3ZSJ residues within
+4.0 Å of the superposed crystal ligand, the docked pose contacts all seven —
+Trp181, Arg144, Glu184, Arg162, His158, Asn174 and Asn160, every canonical CRD
+anchor included — losing none and adding two (Asp148, Lys176). The atoms
+carrying the coordinate disagreement are also the least well resolved in the
+reference: mean occupancy 0.83 and mean B-factor 35.3 Å² for the worst benzoyl
+set, against 1.00 and 19.4 Å² for the ring.
+
+So the honest statement is narrower than "the validation fails". **The published
+validation could not have tested what it claimed to test.** Whether the pose
+reproduces the binding mode is left open by it: close core placement and
+complete contact recovery say yes, full-ligand coordinates say no, and the
+manuscript prespecified no criterion that would decide between them.
+
+### 15.4 The experiment is cross-docking, described as redocking
+
+The ligand reference pose comes from 7RGX; the receptor is 3ZSJ. That is
+cross-docking. The manuscript calls it redocking in the abstract and §2.7.
+The distinction matters because a coordinate disagreement can then reflect
+receptor-state differences as well as search or scoring. Testing that: the
+crystal 57I pose transferred into 3ZSJ has its closest protein contact at
+2.48 Å, with no atom below 2.2 Å and two below 2.6 Å — mild close contacts, not
+steric exclusion. 3ZSJ can accommodate the 7RGX pose, so receptor-state
+incompatibility does not explain the disagreement. The terminology error stands
+on its own.
+
+3ZSJ's native ligand is lactose, so the lactose redocking in §7 was the correct
+self-docking experiment. Its reported 1.2 Å does not reproduce (1.727 ± 0.009 Å
+over five runs, cause still unidentified). Of the two broken validation figures,
+that one is now the more serious: the 57I defect is fully explained, the lactose
+number is not.
+
+### 15.5 What was changed
+
+`compute_57i_pyranose_rmsd.py` now derives the ring correspondence from
+connectivity and substituent pattern, reports in-place placement alongside the
+Kabsch value with each labelled for what it measures, demonstrates the
+pose-invariance across every model in the file, bounds full-ligand placement,
+reports contact recovery, and no longer gates on a manuscript value.
+`tests/test_57i_validation_metric.py` adds seven regression tests, none of which
+needs the crystal structures or Vina; two are source-level guards against
+reintroducing file-order pairing or the withdrawn figure as a pass condition,
+and one pins the placement-invariance mechanism itself.
+
+### 15.6 Still untested
+
+- Replicates. Everything above is one unseeded run's three poses, so "this pose
+  does not reproduce the coordinates" is established and "the protocol cannot
+  recover the pose" is not.
+- A genuine self-docking of 57I into 7RGX, which would separate receptor-state
+  effects from search and scoring.
+- Higher `num_modes` and exhaustiveness, to see whether any sampled pose comes
+  within 2.0 Å in place — the test that would distinguish a ranking failure from
+  a sampling failure.
+- The true graph-matched full-ligand RMSD, as opposed to the bounds reported
+  here.
