@@ -12,7 +12,7 @@ puts the ring oxygen at index 1, so the pairing traverses the ring backwards
 from the anomeric carbon. And the metric was a Kabsch fit over a core that
 AutoDock Vina holds rigid, which removes placement: it returns 0.038 Å for every
 pose in the committed file, including one 5.757 Å out of place, a spread of
-0.0001 Å. The script then exited 0 when that constant matched 0.48 Å.
+0.000150 Å. The script then exited 0 when that constant matched 0.48 Å.
 
 Corrected, the ring core is placed at 0.825 Å in the receptor frame, the full
 ligand exceeds the 2.0 Å threshold under any atom correspondence (≥ 2.292 Å),
@@ -22,6 +22,14 @@ whether the binding mode was reproduced is left open by it.
 
 The experiment is also cross-docking — 7RGX ligand, 3ZSJ receptor — described as
 redocking in the abstract and §2.7.
+
+An independent recomputation from the public branch reproduced every figure
+above, supplied the graph-matched full-ligand RMSD (2.826 Å, altLoc A; 3.348 Å
+for the minor conformer), and corrected three things: the mechanism behind the
+0.48 Å was described as a "chirality residual" when the permutation involved is
+not element-preserving and so is no symmetry of the molecule; the Kabsch spread
+was printed rounded; and an "no altLocs" claim held only for the ring atoms, not
+the nine disordered benzoyl atoms. See `UNVERIFIED.md` §15.7.
 
 `scripts/validation/compute_57i_pyranose_rmsd.py` was rewritten,
 `docs/final_validation_report.md` §4 replaced, and

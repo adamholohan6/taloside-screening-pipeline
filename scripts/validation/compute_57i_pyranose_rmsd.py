@@ -36,6 +36,11 @@ What the corrected measurements show, for the committed pose file:
     galectin-3 CRD anchors, so the disagreement is peripheral rather than a
     different binding mode.
 
+The crystal ligand is partly disordered: nine benzoyl atoms (CAN, CAO, CAP,
+CAQ, CAR, CAS, CAT, CAU, OBD) are modelled at two alternate conformations,
+A at occupancy 0.80 and B at 0.20; the ring atoms carry no altLoc. Biopython's
+parser takes the first conformation, so the figures below are for altLoc A.
+
 Note also that this experiment is CROSS-DOCKING, not redocking: the ligand
 reference pose comes from 7RGX and the receptor from 3ZSJ. The manuscript
 describes it as redocking. 3ZSJ's own native ligand is lactose, and that
@@ -322,7 +327,7 @@ def main():
         print(f"   {label:>5} {aff:>8.3f} {kb:>11.3f}A {in_place_rmsd(crystal_ring, dr):>13.3f}A "
               f"{bound:>17.3f}A")
     spread = max(kabsch_values) - min(kabsch_values)
-    print(f"\n   Kabsch spread across {len(models)} poses: {spread:.4f} A "
+    print(f"\n   Kabsch spread across {len(models)} poses: {spread:.6f} A "
           f"-- the ring is rigid in the ROOT block, so this metric carries no "
           f"information about placement.")
 
