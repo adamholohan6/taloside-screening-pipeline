@@ -31,6 +31,16 @@ not element-preserving and so is no symmetry of the molecule; the Kabsch spread
 was printed rounded; and an "no altLocs" claim held only for the ring atoms, not
 the nine disordered benzoyl atoms. See `UNVERIFIED.md` §15.7.
 
+A second independent recomputation reproduced the altLoc A graph-matched RMSD
+(2.825 A against 2.826 A) and measured ring puckering for the first time: the
+crystal and docked rings are both near-ideal 4C1 chairs (Cremer-Pople theta 7.81
+and 2.96 degrees), which makes the 0.038 A a measured ligand-preparation result
+rather than an inferred one. The script that produced it selected its ring
+correspondence by lowest RMSD rather than from connectivity, and with a
+transposed rotation matrix it chose the decoy mapping that UNVERIFIED.md section
+15.1 exists to exclude -- recorded in section 15.8, because choosing a
+correspondence to minimise the metric under test cannot detect a wrong one.
+
 `scripts/validation/compute_57i_pyranose_rmsd.py` was rewritten,
 `docs/final_validation_report.md` §4 replaced, and
 `tests/test_57i_validation_metric.py` added with seven regression tests. Full

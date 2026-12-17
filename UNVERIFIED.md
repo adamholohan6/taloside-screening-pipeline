@@ -1090,7 +1090,17 @@ poses in the committed file:
 Spread 0.000150 Å, including for a pose sitting 5.757 Å out of place (per-pose
 values 0.03777, 0.03762, 0.03769 Å). The figure is a constant for practical
 purposes; it is not bit-identical, and the script now prints six decimals rather
-than rounding the spread to 0.0001 Å. It measures agreement between RDKit's ETKDGv3/MMFF94 chair and
+than rounding the spread to 0.0001 Å.
+
+Ring puckering makes the ligand-preparation reading concrete rather than
+inferred. Cremer–Pople parameters for the crystal ring are Q = 0.5792 Å,
+θ = 7.81°, and for the docked ring Q = 0.5886 Å, θ = 2.96° — both near-ideal
+⁴C₁ chairs, and identical to ~0.001 across all three poses, as a rigid ROOT
+requires. A superposed six-atom RMSD between two near-identical chairs cannot be
+anything but small. So 0.038 Å reports that ETKDGv3/MMFF94 generated the same
+chair the crystal has; it reports nothing about docking. (φ differs, 20.2° vs
+312.0°, but the pseudorotation phase is degenerate as θ approaches zero and
+should not be read as a difference.) It measures agreement between RDKit's ETKDGv3/MMFF94 chair and
 the crystal chair — a ligand-preparation result with docking playing no part —
 and 0.038 Å is below 7RGX's own deposited coordinate error (ESU 0.072 Å
 maximum-likelihood, 0.112 Å R-value based) in any case.
@@ -1112,10 +1122,13 @@ requires:
 | graph-matched, altLoc B conformer | 3.348 Å | minor conformer |
 
 Each relaxation understates the next, so 2.292 ≤ 2.731 ≤ 2.826 is the expected
-ordering and its holding is evidence the values are sound. The graph-matched
-figures are from the independent recomputation in §15.7 and have not been
-reproduced here. All of them exceed the pipeline's 2.0 Å threshold, with one
-benzoyl phenyl ring displaced up to 6.1 Å.
+ordering and its holding is evidence the values are sound. The altLoc A
+graph-matched figure has been reproduced independently twice (2.826 Å and
+2.825 Å, by separate implementations over RDKit graph isomorphisms). The altLoc
+B figure has not: the two runs give 3.348 Å and 3.254 Å, a 0.094 Å gap most
+likely from differing bond-perception cutoffs, unresolved and immaterial to the
+conclusion. All of them exceed the pipeline's 2.0 Å threshold, with one benzoyl
+phenyl ring displaced up to 6.1 Å.
 
 But the contact pattern is recovered in full. Of the seven 3ZSJ residues within
 4.0 Å of the superposed crystal ligand, the docked pose contacts all seven —
@@ -1202,3 +1215,39 @@ script's verdict block are worded, and it is worth keeping that way.
 
 This is an AI recomputation, not peer review, and it is recorded here on the same
 terms as §9.
+
+### 15.8 A second recomputation, and a defect that reproduced itself
+
+A sixth review was asked to recompute from the branch, blind to the claimed
+values. It produced a standalone script rather than results. Run here, the
+script reproduced the Cα superposition (0.2749 Å), the ROOT and crystal ring
+connectivity, and the crystal ring's Cremer–Pople parameters, then failed with
+`Element 'A' not found`: it read PDBQT column 78 as an element symbol, and `A`
+is AutoDock's type for aromatic carbon, which 57I carries on both benzoyl rings.
+It therefore never reached the full-ligand RMSD, the contact comparison or the
+σ analysis.
+
+Two further defects, found by inspection:
+
+- Its Kabsch routine builds `R = Vt.T @ U.T`, the transpose of the optimal
+  rotation, and applies it — so it reports the inverse-rotated deviation. Every
+  Kabsch value it prints is inflated by roughly twentyfold; `R = U @ Vt`
+  reproduces 0.03777 Å exactly.
+- It selects the ring correspondence by **lowest Kabsch RMSD** among the
+  element-consistent cyclic mappings, rather than from connectivity.
+
+Those two compound. With the rotation wrong, the minimum moved, and the script
+selected `C1→2, C2→3, C3→4, C4→5, C5→0, O5→1` — the element-consistent decoy
+that §15.1 exists to exclude, which fails both substituent markers. An
+independent implementation, asked to audit a correspondence defect, reproduced a
+correspondence defect, because it chose the mapping that minimised the metric
+instead of deriving it from the molecule.
+
+That is worth recording beyond this repository. Choosing an atom correspondence
+to minimise the RMSD under test cannot detect a wrong correspondence: it returns
+the best-fitting one by construction. The correspondence has to come from the
+bond graph and the substituent pattern.
+
+Correcting both defects and completing the parts the script did not reach gives
+the values recorded in §15.2 and §15.3, including the independent reproduction
+of the altLoc A graph-matched RMSD.
