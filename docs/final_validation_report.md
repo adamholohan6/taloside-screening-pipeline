@@ -64,15 +64,40 @@ rerun). Phase 2 is fully deterministic.
 
 ## 4. Docking validation — 57I pyranose ring
 
+> **The 0.48 Å figure reported here previously is withdrawn.** It was computed
+> under a file-order atom correspondence, and with an independent Kabsch fit
+> over a core that AutoDock Vina holds rigid, so it was invariant across poses
+> and could not have detected either success or failure. See `UNVERIFIED.md`
+> §15. The table below is the corrected measurement.
+
 `python scripts/validation/compute_57i_pyranose_rmsd.py` → **exit code 0**
 
-| Quantity | Value |
-|---|---|
-| Cα atoms superposed (7RGX → 3ZSJ) | 138 |
-| Cα RMSD | 0.275 Å |
-| Pyranose RMSD, direct | 2.17 Å |
-| Pyranose RMSD, Kabsch-aligned | **0.48 Å** |
-| Manuscript §3.4 value | 0.48 Å ✅ |
+| Quantity | Value | What it measures |
+|---|---|---|
+| Cα atoms superposed (7RGX → 3ZSJ) | 138 | — |
+| Cα RMSD | 0.275 Å | receptor agreement |
+| Ring correspondence, from connectivity | C1→0, C2→5, C3→4, C4→3, C5→2, O5→1 | — |
+| Ring RMSD, Kabsch-superposed | 0.038 Å | ring internal geometry only; **pose-independent** |
+| Ring RMSD, in place | 0.825 Å | placement of the rigid core |
+| Full-ligand RMSD, in place | **≥ 2.292 Å** | placement of the whole ligand, lower bound |
+| Pipeline threshold | 2.0 Å | — |
+| Crystal protein contacts recovered | 7 of 7, all CRD anchors | interaction pattern |
+
+The Kabsch value is identical (to 0.0001 Å) for all three poses in the committed
+file, including one sitting 5.757 Å out of place. That invariance is the defect:
+the six ring atoms are the PDBQT `ROOT` block, which Vina treats as a rigid
+body, so a Kabsch fit over them removes the only information a placement check
+needs. 0.038 Å is also below 7RGX's own deposited coordinate error (0.072 Å).
+
+The corrected reading: the ring core is well placed, the full ligand exceeds the
+2.0 Å threshold under any atom correspondence, and yet every crystal protein
+contact is recovered. The manuscript's binding-mode claim is therefore
+**unsupported by this experiment, not disproven by it**.
+
+Note also that this is **cross-docking**, not redocking: the ligand reference
+pose comes from 7RGX and the receptor from 3ZSJ. The manuscript describes it as
+redocking. 3ZSJ's own native ligand is lactose, and that redocking is the
+separate check in `UNVERIFIED.md` §7, whose reported 1.2 Å does not reproduce.
 
 This check needs no AutoDock Vina: the redocked pose
 `data/docking/7RGX_57I_docked.pdbqt` is committed. Only the two RCSB structures
