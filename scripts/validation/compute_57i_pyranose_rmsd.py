@@ -77,12 +77,25 @@ RING_ATOMS = ["C1", "C2", "C3", "C4", "C5", "O5"]
 # Pipeline pose-recovery threshold (DockingConfig.rmsd_threshold_angstrom).
 RMSD_THRESHOLD = 2.0
 
-# Deposited coordinate error for 7RGX (1.58 A): a Kabsch ring RMSD below this
-# is not a meaningful quantity.
+# 7RGX is a 1.58 A structure. Its deposited coordinate error is ESU 0.072 A
+# (maximum likelihood) and 0.112 A (R-value based); the ML value is used here.
+# A Kabsch ring RMSD below it is not a meaningful quantity.
 REF_COORD_ERROR = 0.072
 
 # Canonical galectin-3 CRD anchor residues.
 CRD_ANCHORS = ["TRP181", "ARG144", "GLU184", "ARG162", "HIS158", "ASN174"]
+
+# AutoDock atom types are not element symbols: 'A' is aromatic carbon, 'OA' a
+# hydrogen-bond-accepting oxygen, 'SA' an accepting sulfur. Mapping everything
+# that is not O or N to carbon happens to work for 57I, which holds only C, O
+# and N, but would silently mistype sulfur or a halogen in another ligand and
+# leave its crystal atoms with no same-element partner.
+AUTODOCK_ELEMENT = {
+    "C": "C", "A": "C", "N": "N", "NA": "N", "NS": "N",
+    "O": "O", "OA": "O", "OS": "O", "S": "S", "SA": "S",
+    "P": "P", "F": "F", "CL": "Cl", "BR": "Br", "I": "I",
+    "H": "H", "HD": "H", "HS": "H",
+}
 
 BOND_MIN, BOND_MAX = 1.2, 1.75
 CONTACT_CUTOFF = 4.0
@@ -180,9 +193,13 @@ def read_pdbqt_models(path):
             aff = float(line.split()[3])
         elif cur is not None and line.startswith(("ATOM", "HETATM")):
             t = line[77:].strip()
-            if t in ("H", "HD"):
+            el = AUTODOCK_ELEMENT.get(t.upper())
+            if el is None:
+                raise ValueError(
+                    f"unmapped AutoDock atom type {t!r}; add it to "
+                    f"AUTODOCK_ELEMENT rather than guessing the element")
+            if el == "H":
                 continue
-            el = "O" if t.startswith("O") else "N" if t.startswith("N") else "C"
             cur.append((np.array([float(line[30:38]), float(line[38:46]),
                                   float(line[46:54])]), el))
     return models
@@ -324,8 +341,9 @@ def main():
         kb = kabsch_rmsd(crystal_ring, dr)
         kabsch_values.append(kb)
         bound = placement_bound(xyz, el)
-        print(f"   {label:>5} {aff:>8.3f} {kb:>11.3f}A {in_place_rmsd(crystal_ring, dr):>13.3f}A "
-              f"{bound:>17.3f}A")
+        shown = f"{bound:17.3f}A" if bound is not None else f"{'n/a':>17} "
+        print(f"   {label:>5} {aff:>8.3f} {kb:>11.3f}A "
+              f"{in_place_rmsd(crystal_ring, dr):>13.3f}A {shown}")
     spread = max(kabsch_values) - min(kabsch_values)
     print(f"\n   Kabsch spread across {len(models)} poses: {spread:.6f} A "
           f"-- the ring is rigid in the ROOT block, so this metric carries no "
@@ -366,19 +384,28 @@ def main():
     print("  AutoDock Vina holds rigid. It is therefore invariant across poses")
     print("  and could not have detected either success or failure.")
     print()
-    if bound > RMSD_THRESHOLD:
+    if bound is None:
+        print("  Full-ligand placement could not be bounded: some crystal atom has")
+        print("  no same-element partner in the docked pose.")
+    elif bound > RMSD_THRESHOLD:
         print(f"  Corrected: the full ligand does NOT reproduce the crystal")
-        print(f"  coordinates at {RMSD_THRESHOLD:.1f} A (>= {bound:.3f} A under any mapping),")
+        print(f"  coordinates at {RMSD_THRESHOLD:.1f} A (>= {bound:.3f} A under any mapping).")
     else:
-        print(f"  Corrected: the full-ligand bound ({bound:.3f} A) is within the")
-        print(f"  {RMSD_THRESHOLD:.1f} A threshold,")
+        # The bound UNDERSTATES the true RMSD, so a value below the threshold
+        # decides nothing: the true value may lie anywhere above it. Reporting
+        # this as a pass would repeat the error this script exists to correct.
+        print(f"  INCONCLUSIVE on full-ligand placement. The bound is {bound:.3f} A,")
+        print(f"  below the {RMSD_THRESHOLD:.1f} A threshold, but it is a LOWER bound and")
+        print(f"  understates the true value, so it cannot show the pose is within")
+        print(f"  {RMSD_THRESHOLD:.1f} A. A graph-matched measurement would be needed to decide.")
+    print()
     if not (cry_contacts - dock_contacts) and not missing_anchors:
-        print("  but every crystal protein contact is recovered, CRD anchors")
-        print("  included, so the disagreement is peripheral rather than a")
-        print("  different binding mode. The binding-mode claim is unsupported")
-        print("  by this experiment, not disproven by it.")
+        print("  Every crystal protein contact is recovered, CRD anchors included,")
+        print("  so the disagreement is peripheral rather than a different binding")
+        print("  mode. The binding-mode claim is unsupported by this experiment,")
+        print("  not disproven by it.")
     else:
-        print("  and crystal contacts are also lost, so the binding mode differs.")
+        print("  Crystal contacts are also lost, so the binding mode differs.")
     print()
     print("  This is cross-docking (7RGX ligand, 3ZSJ receptor), not redocking.")
     return 0

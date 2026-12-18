@@ -1139,7 +1139,9 @@ reference. Nine benzoyl atoms (CAN, CAO, CAP, CAQ, CAR, CAS, CAT, CAU, OBD) are
 modelled at two alternate conformations — A at occupancy 0.80 with B-factors
 28.8–39.1 Å², B at 0.20 with 17.1–20.6 Å² — while the remaining 24 atoms,
 the ring among them, sit at occupancy 1.00 with B-factors 15.6–31.3 Å².
-Biopython takes the first conformation, so every figure here is for altLoc A.
+Biopython takes the first conformation, so the measurements throughout this
+section are for altLoc A; the altLoc B row in the table above is a separate
+measurement, computed only in the recomputations of §15.7 and §15.8.
 An earlier draft reported "no altLocs", which held for the ring atoms and was
 wrongly generalised to the whole ligand.
 
@@ -1251,3 +1253,34 @@ bond graph and the substituent pattern.
 Correcting both defects and completing the parts the script did not reach gives
 the values recorded in §15.2 and §15.3, including the independent reproduction
 of the altLoc A graph-matched RMSD.
+
+### 15.9 External code review
+
+PR #8 was reviewed by Mergestorm, an AI code-review service, at commit
+6142eb9, with its operator checking each point against the source by hand. Four
+findings, all correct, all applied:
+
+1. **A lower bound reported as a pass.** The verdict block's sub-threshold
+   branch said the full-ligand bound "is within the 2.0 Å threshold".
+   `placement_bound` understates the true RMSD, so a bound below the threshold
+   decides nothing — the true value may lie anywhere above it. The branch is
+   unreachable on the committed data, where the bound is 2.292 Å, but it would
+   have claimed too much had the numbers moved. This is the same error class as
+   the defect this section exists to correct: a quantity used to establish
+   something it cannot establish. The branch now reports INCONCLUSIVE, and
+   `tests/test_57i_validation_metric.py` guards the wording.
+2. **An internal contradiction in §15.3**, which stated that every figure in the
+   section was for altLoc A while the table above it carried altLoc B rows.
+3. **An inaccurate comment** on `REF_COORD_ERROR`, which read as though 1.58 Å
+   were the deposited coordinate error rather than the resolution, leaving the
+   0.072 Å constant unsourced.
+4. **AutoDock types treated as element symbols.** Any type that was not O or N
+   became carbon. Correct for 57I, which holds only C, O and N, but sulfur or a
+   halogen in another ligand would have been mistyped, left with no
+   same-element partner, and crashed the per-pose print through a `None` bound.
+   An explicit `AUTODOCK_ELEMENT` map now raises on an unknown type.
+
+Worth recording alongside §15.8: this review read a diff rather than running
+anything, and it still caught a semantic error about what a measurement can
+establish. Reading and executing catch different things, and neither subsumes
+the other.

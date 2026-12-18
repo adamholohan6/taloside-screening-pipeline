@@ -118,3 +118,31 @@ def test_script_no_longer_gates_on_the_withdrawn_manuscript_value():
         assert token not in body, (
             f"{token} is back: exiting 0 when a pose-independent quantity "
             f"matches 0.48 A is what made this check unable to fail")
+
+
+def test_autodock_types_are_not_treated_as_element_symbols():
+    """'A' is aromatic carbon, 'SA' an accepting sulfur. Mapping everything
+    that is not O or N to carbon works for 57I and mistypes other ligands."""
+    mod = _load()
+    assert mod.AUTODOCK_ELEMENT["A"] == "C"
+    assert mod.AUTODOCK_ELEMENT["OA"] == "O"
+    assert mod.AUTODOCK_ELEMENT["SA"] == "S"
+    assert mod.AUTODOCK_ELEMENT["NA"] == "N"
+    for sulfur_or_halogen in ("S", "SA", "F", "CL", "BR", "I"):
+        assert mod.AUTODOCK_ELEMENT[sulfur_or_halogen] != "C", (
+            f"{sulfur_or_halogen} would be mistyped as carbon, leaving its "
+            f"crystal atoms with no same-element partner")
+
+
+def test_a_lower_bound_below_the_threshold_is_never_reported_as_a_pass():
+    """placement_bound understates the true RMSD, so a value under the
+    threshold decides nothing. Claiming otherwise would repeat the error this
+    script exists to correct."""
+    body = SCRIPT.read_text(encoding="utf-8").split('"""', 2)[-1]
+    verdict = body.split("VERDICT")[-1]
+    assert "INCONCLUSIVE" in verdict, (
+        "the sub-threshold branch no longer reports itself as inconclusive")
+    for claim in ("is within the", "within the 2.0 A threshold"):
+        assert claim not in verdict, (
+            f"the verdict claims {claim!r} from a lower bound, which cannot "
+            f"establish it")
