@@ -1,5 +1,51 @@
 # CHANGELOG
 
+## The 57I Validation Figure Was a Constant (December 2026)
+
+The manuscript's second validation figure, 0.48 Å over the 57I pyranose ring,
+is withdrawn. `manuscript/REVISION_NOTES.md` had recorded it as re-verified;
+that entry was wrong, because the verifying script shared the defects.
+
+Two of them. The atom correspondence came from file position — the crystal side
+paired by name, the docked side as `docked[:6]` — and the PDBQT `ROOT` block
+puts the ring oxygen at index 1, so the pairing traverses the ring backwards
+from the anomeric carbon. And the metric was a Kabsch fit over a core that
+AutoDock Vina holds rigid, which removes placement: it returns 0.038 Å for every
+pose in the committed file, including one 5.757 Å out of place, a spread of
+0.000150 Å. The script then exited 0 when that constant matched 0.48 Å.
+
+Corrected, the ring core is placed at 0.825 Å in the receptor frame, the full
+ligand exceeds the 2.0 Å threshold under any atom correspondence (≥ 2.292 Å),
+and yet all seven crystal protein contacts are recovered, every canonical CRD
+anchor included. The published validation could not have tested what it claimed;
+whether the binding mode was reproduced is left open by it.
+
+The experiment is also cross-docking — 7RGX ligand, 3ZSJ receptor — described as
+redocking in the abstract and §2.7.
+
+An independent recomputation from the public branch reproduced every figure
+above, supplied the graph-matched full-ligand RMSD (2.826 Å, altLoc A; 3.348 Å
+for the minor conformer), and corrected three things: the mechanism behind the
+0.48 Å was described as a "chirality residual" when the permutation involved is
+not element-preserving and so is no symmetry of the molecule; the Kabsch spread
+was printed rounded; and an "no altLocs" claim held only for the ring atoms, not
+the nine disordered benzoyl atoms. See `UNVERIFIED.md` §15.7.
+
+A second independent recomputation reproduced the altLoc A graph-matched RMSD
+(2.825 A against 2.826 A) and measured ring puckering for the first time: the
+crystal and docked rings are both near-ideal 4C1 chairs (Cremer-Pople theta 7.81
+and 2.96 degrees), which makes the 0.038 A a measured ligand-preparation result
+rather than an inferred one. The script that produced it selected its ring
+correspondence by lowest RMSD rather than from connectivity, and with a
+transposed rotation matrix it chose the decoy mapping that UNVERIFIED.md section
+15.1 exists to exclude -- recorded in section 15.8, because choosing a
+correspondence to minimise the metric under test cannot detect a wrong one.
+
+`scripts/validation/compute_57i_pyranose_rmsd.py` was rewritten,
+`docs/final_validation_report.md` §4 replaced, and
+`tests/test_57i_validation_metric.py` added with seven regression tests. Full
+detail in `UNVERIFIED.md` §15.
+
 ## Atom Correspondence in the Validation RMSD (December 2026)
 
 The in-place RMSD that `validate_receptor` gates on had no atom correspondence.
